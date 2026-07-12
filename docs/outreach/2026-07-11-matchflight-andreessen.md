@@ -20,9 +20,11 @@ Marc’s model + shell + files + heartbeat description exposes a hard systems qu
 
 ## Verified recording URL
 
-<https://github.com/TerminallyLazy/matchflight/releases/download/v0.1.0/matchflight-agent-native-demo.mp4>
+Release: <https://github.com/TerminallyLazy/matchflight/releases/tag/v0.1.1>
 
-This is the verified 52.000-second silent recording of the synthetic, data-use-only public proof. It makes no trading, signing, settlement, custody, financial-authority, or source-authentication claim.
+Asset: <https://github.com/TerminallyLazy/matchflight/releases/download/v0.1.1/matchflight-agent-native-demo.mp4>
+
+This is the current verified 52.000-second silent H.264 recording of the synthetic, data-use-only public proof. Tag `v0.1.1` targets `aadc46566878ba6cd7f69948f7f7731266d355ba`; the 3,040,623-byte asset has SHA-256 `43d5becc53664c8143a9ed72a625a5d65aeec5d9e07abe861080b2a8583012d9`. It makes no trading, signing, settlement, custody, financial-authority, or source-authentication claim.
 
 ## Raw contract
 

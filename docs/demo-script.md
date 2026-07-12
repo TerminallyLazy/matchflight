@@ -1,9 +1,13 @@
 # MatchFlight 52-second public demo storyboard
 
-This storyboard produced the existing verified 52.000-second recording:
-<https://github.com/TerminallyLazy/matchflight/releases/download/v0.1.0/matchflight-agent-native-demo.mp4>
+This storyboard produced the current verified v0.1.1 replacement recording:
 
-That release asset was captured from the clean-client-verified deployment at <https://terminallylazy.github.io/matchflight/>. No replacement recording is claimed by this documentation update.
+- release: <https://github.com/TerminallyLazy/matchflight/releases/tag/v0.1.1>;
+- asset: <https://github.com/TerminallyLazy/matchflight/releases/download/v0.1.1/matchflight-agent-native-demo.mp4>.
+
+The complete recording and publication gate was rerun for this replacement. Tag `v0.1.1` targets commit `aadc46566878ba6cd7f69948f7f7731266d355ba`, and [Pages run 29187962526](https://github.com/TerminallyLazy/matchflight/actions/runs/29187962526) verified the deployed source. The anonymous asset is 3,040,623 bytes: H.264, 1280×720, `yuv420p`, 30 fps, silent, 52.000 seconds, and 1,560 frames. Its SHA-256 is `43d5becc53664c8143a9ed72a625a5d65aeec5d9e07abe861080b2a8583012d9`.
+
+The asset passed full-stream decode, representative-frame inspection, and every-2-second visual QA. The live and local browser suites both passed 16/16 against the release surface.
 
 Record only from the freshly verified public deployment. Wait for `#flight-recorder[data-contract-state="verified"]`, pause autoplay immediately, and preserve the page's built-in captions and immutable scene order. Do not add edit-only claims, live provider data, credentials, wallet UI, narration-dependent meaning, or a substitute local build. The captions must make the recording comprehensible without audio.
 
@@ -68,5 +72,7 @@ The six beats total exactly 52 seconds: 5 + 10 + 10 + 12 + 8 + 7.
 - [x] no token, credential, wallet extension, personal notification, or licensed raw event appears;
 - [x] no official result, source-authentication, settlement, payout, adoption, or publication claim is introduced;
 - [x] the final video URL was added to the frozen outreach package only after the recording was verified.
+- [x] full-stream decode, representative-frame inspection, and every-2-second visual QA pass;
+- [x] the live and local browser suites pass 16/16.
 
-This evidence applies to the existing `v0.1.0` recording only. Any replacement requires the complete recording and publication gate again.
+This evidence applies to the current `v0.1.1` recording only. Any later replacement requires the complete recording and publication gate again.

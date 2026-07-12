@@ -39,15 +39,18 @@ The same correction can therefore be reproduced from the shell, inspected as JSO
 
 The reviewed synthetic proof is published and resolves without authentication:
 
-- public demo: <https://terminallylazy.github.io/matchflight/>;
+- public demo: <https://terminallylazy.github.io/matchflight/> ([Pages run 29187962526](https://github.com/TerminallyLazy/matchflight/actions/runs/29187962526));
 - public repository: <https://github.com/TerminallyLazy/matchflight>;
-- existing verified 52.000-second recording: <https://github.com/TerminallyLazy/matchflight/releases/download/v0.1.0/matchflight-agent-native-demo.mp4>;
+- current verified release: <https://github.com/TerminallyLazy/matchflight/releases/tag/v0.1.1>;
+- current verified 52.000-second recording: <https://github.com/TerminallyLazy/matchflight/releases/download/v0.1.1/matchflight-agent-native-demo.mp4>;
 - machine manifest: <https://terminallylazy.github.io/matchflight/.well-known/matchflight-agent.json>;
 - raw replay contract: <https://terminallylazy.github.io/matchflight/demo-sequence.json>;
 - agent-readable guide: [`public/llms.txt`](public/llms.txt);
 - synthetic input: [`public/fixtures/correction-goal.ndjson`](public/fixtures/correction-goal.ndjson);
 - derived report: [`public/artifacts/correction-report.json`](public/artifacts/correction-report.json);
 - correction receipt: [`public/artifacts/correction-receipt.json`](public/artifacts/correction-receipt.json).
+
+Release `v0.1.1` targets commit `aadc46566878ba6cd7f69948f7f7731266d355ba`. Its anonymous 3,040,623-byte recording is H.264 at 1280×720, `yuv420p`, 30 fps, silent, 52.000 seconds, and 1,560 frames; SHA-256 is `43d5becc53664c8143a9ed72a625a5d65aeec5d9e07abe861080b2a8583012d9`.
 
 These links establish a public repository, static Pages proof, and existing release recording only. They do not establish live TxLINE ingestion, mainnet/devnet operation, official proof verification, adoption, or a contest submission.
 
@@ -97,7 +100,7 @@ npm run test:browser
 
 For a local static preview, serve `public/` from a loopback-only HTTP server. The Pages workflow stages only the exact reviewed public allowlist; it excludes source, environment files, credentials, licensed raw data, and Node write routes.
 
-The public repository, static Pages bundle, and existing 52-second recording have passed their publication gates. The remaining contest and authority gates are deliberately separate:
+The public repository, static Pages bundle, and current v0.1.1 recording have passed their publication gates. The remaining contest and authority gates are deliberately separate:
 
 - live or owner-authorized mainnet/devnet TxLINE input remains unverified;
 - official proof verification remains unimplemented;
@@ -105,4 +108,4 @@ The public repository, static Pages bundle, and existing 52-second recording hav
 - a human-owned Superteam submission remains missing;
 - outreach remains frozen pending separate exact-copy review.
 
-The current evidence and unmet gates are recorded in [`docs/contest-evidence.md`](docs/contest-evidence.md). The storyboard and evidence for the existing release recording are in [`docs/demo-script.md`](docs/demo-script.md). Neither document authorizes a submission, outreach send, wallet action, or provider activation.
+The current evidence and unmet gates are recorded in [`docs/contest-evidence.md`](docs/contest-evidence.md). The storyboard and evidence for the current release recording are in [`docs/demo-script.md`](docs/demo-script.md). Neither document authorizes a submission, outreach send, wallet action, or provider activation.

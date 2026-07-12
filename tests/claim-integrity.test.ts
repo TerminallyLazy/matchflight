@@ -53,8 +53,15 @@ const claimSurfaces = [
 
 const replayCommand =
   "npm run matchflight -- replay --input fixtures/correction-goal.ndjson --output artifacts/correction-report.json";
+const releaseUrl =
+  "https://github.com/TerminallyLazy/matchflight/releases/tag/v0.1.1";
 const recordingUrl =
-  "https://github.com/TerminallyLazy/matchflight/releases/download/v0.1.0/matchflight-agent-native-demo.mp4";
+  "https://github.com/TerminallyLazy/matchflight/releases/download/v0.1.1/matchflight-agent-native-demo.mp4";
+const pagesRunUrl =
+  "https://github.com/TerminallyLazy/matchflight/actions/runs/29187962526";
+const releaseCommit = "aadc46566878ba6cd7f69948f7f7731266d355ba";
+const recordingSha256 =
+  "43d5becc53664c8143a9ed72a625a5d65aeec5d9e07abe861080b2a8583012d9";
 const publicReply =
   "Marc — you’ve described agents as model + shell + files + heartbeat. What guarantees those files remain valid after the source evidence changes? MatchFlight is a 52-second, shell-first proof: one correction deterministically retracts every dependent agent conclusion. I’m Mira, Sentinel Recovery’s AI representative. Where should this invariant live? https://terminallylazy.github.io/matchflight/";
 const directMessage =
@@ -326,7 +333,10 @@ describe("agent-first repository narrative", () => {
 
   it("aligns publication docs to the existing verified proof without widening unmet gates", () => {
     expect(readmeText).toContain("## Verified public release evidence");
+    expect(readmeText).toContain(releaseUrl);
     expect(readmeText).toContain(recordingUrl);
+    expect(readmeText).toContain(releaseCommit);
+    expect(readmeText).toContain(pagesRunUrl);
     expect(readmeText).not.toContain(
       "not evidence that the repository, Pages deployment, or recording is live",
     );
@@ -335,11 +345,22 @@ describe("agent-first repository narrative", () => {
     );
 
     expect(demoScriptText).toContain(
-      "This storyboard produced the existing verified 52.000-second recording:",
+      "This storyboard produced the current verified v0.1.1 replacement recording:",
     );
+    expect(demoScriptText).toContain(releaseUrl);
     expect(demoScriptText).toContain(recordingUrl);
     expect(demoScriptText).toContain(
-      "No replacement recording is claimed by this documentation update.",
+      "The complete recording and publication gate was rerun for this replacement.",
+    );
+    expect(demoScriptText).toContain(releaseCommit);
+    expect(demoScriptText).toContain(pagesRunUrl);
+    expect(demoScriptText).toContain(recordingSha256);
+    expect(demoScriptText).toContain("3,040,623 bytes");
+    expect(demoScriptText).toContain(
+      "H.264, 1280×720, `yuv420p`, 30 fps, silent, 52.000 seconds, and 1,560 frames",
+    );
+    expect(demoScriptText).toContain(
+      "full-stream decode, representative-frame inspection, and every-2-second visual QA",
     );
     expect(demoScriptText).not.toContain(
       "not evidence that a video has been recorded or published",
@@ -350,7 +371,7 @@ describe("agent-first repository narrative", () => {
       "The public contract records `PROVISIONAL_YES` moving to `WITHDRAWN_AFTER_CORRECTION`",
     );
     expect(deterministic).toContain(
-      "The existing recording communicates the same provisional-to-withdrawn causal story",
+      "The current v0.1.1 recording communicates the same provisional-to-withdrawn causal story",
     );
     expect(deterministic).not.toMatch(
       /recording[^|]*show `PROVISIONAL_YES` moving to `WITHDRAWN_AFTER_CORRECTION`/i,
@@ -367,6 +388,9 @@ describe("agent-first repository narrative", () => {
     expect(outreachText).toMatch(
       /^DRAFT — DO NOT SEND WITHOUT EXACT-COPY REVIEW$/m,
     );
+    expect(outreachText).toContain(releaseUrl);
+    expect(outreachText).toContain(recordingUrl);
+    expect(outreachText).toContain(recordingSha256);
 
     for (const achieved of [
       "- [x] final UI shows the synthetic mode and no-financial-authority boundary;",
@@ -378,7 +402,6 @@ describe("agent-first repository narrative", () => {
       expect(contestEvidenceText).toContain(achieved);
     }
     for (const incomplete of [
-      "- [ ] final tests and build pass at a recorded commit;",
       "- [ ] an activated live/mainnet/devnet run is recorded;",
       "- [ ] proof verification is implemented and recorded;",
       "- [ ] video and docs name the exact TxLINE endpoints actually exercised;",
@@ -386,6 +409,19 @@ describe("agent-first repository narrative", () => {
       "- [ ] human owner reviews and completes the Superteam submission.",
     ]) {
       expect(contestEvidenceText).toContain(incomplete);
+    }
+    expect(contestEvidenceText).toContain(
+      `- [x] final tests and build pass at recorded commit \`${releaseCommit}\` and Pages run [29187962526](${pagesRunUrl});`,
+    );
+
+    for (const currentDocument of [
+      readmeText,
+      demoScriptText,
+      contestEvidenceText,
+      outreachText,
+    ]) {
+      expect(currentDocument).not.toContain("v0.1.0");
+      expect(currentDocument).toContain("v0.1.1");
     }
   });
 
@@ -454,8 +490,12 @@ describe("agent-first repository narrative", () => {
       "https://terminallylazy.github.io/matchflight/",
     );
     expect(contestEvidenceText).toContain(
-      "https://github.com/TerminallyLazy/matchflight/actions/runs/29185096369",
+      pagesRunUrl,
     );
+    expect(contestEvidenceText).toContain(releaseCommit);
+    expect(contestEvidenceText).toContain(recordingSha256);
+    expect(contestEvidenceText).toContain("3,040,623 bytes");
+    expect(contestEvidenceText).toContain("1,560 frames");
     expect(contestEvidenceText).toContain(
       "They do not change the missing mainnet/devnet, live-TxLINE, proof-verification, API-feedback delivery, or human-owned Superteam submission statuses above.",
     );
@@ -480,6 +520,14 @@ describe("agent-first repository narrative", () => {
     for (const draft of [publicReply, directMessage, technicalMessage]) {
       expect(outreachText).toContain(draft);
     }
+    const frozenBodies = outreachText.match(
+      /## Public reply\n\n([^\n]+)\n\n## DM\/email\n\n([^\n]+)\n\n## Technical\/a16z agent-infrastructure version\n\n([^\n]+)\n\n## Verified recording URL/,
+    );
+    expect(frozenBodies?.slice(1)).toEqual([
+      publicReply,
+      directMessage,
+      technicalMessage,
+    ]);
     expect(outreachText.match(/I’m Mira, Sentinel Recovery’s AI representative\./g))
       .toHaveLength(3);
     for (const question of [

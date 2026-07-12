@@ -73,6 +73,14 @@ function expectInOrder(haystack: string, needles: readonly string[]): void {
   }
 }
 
+function contestRow(gate: string): string {
+  const row = contestEvidenceText
+    .split("\n")
+    .find((line) => line.startsWith(`| ${gate} |`));
+  expect(row, `missing contest evidence row for ${gate}`).toBeDefined();
+  return row ?? "";
+}
+
 function sectionWithClass(className: string): string {
   const section = indexHtml.match(
     new RegExp(`<section class="${className}"[\\s\\S]*?<\\/section>`),
@@ -317,9 +325,42 @@ describe("agent-first repository narrative", () => {
   });
 
   it("records verified public simulation while unmet contest gates remain missing", () => {
-    expect(contestEvidenceText).toContain(
-      "| Agent-native shell/file bundle | **Achieved locally** |",
+    const workingProduct = contestRow("Working product");
+    expect(workingProduct).toContain("**Achieved publicly**");
+    expect(workingProduct).toContain("https://github.com/TerminallyLazy/matchflight");
+    expect(workingProduct).toContain("https://terminallylazy.github.io/matchflight/");
+    expect(workingProduct).toContain(recordingUrl);
+    expect(workingProduct).not.toMatch(/re-run|deploy it|capture public evidence/i);
+
+    const agentBundle = contestRow("Agent-native shell/file bundle");
+    expect(agentBundle).toContain("**Achieved publicly**");
+    expect(agentBundle).toContain(".well-known/matchflight-agent.json");
+    expect(agentBundle).not.toMatch(/publish and verify|declared URL/i);
+
+    const deterministic = contestRow("Deterministic resolution/validation");
+    expect(deterministic).toContain("**Achieved publicly for synthetic proof**");
+    expect(deterministic).toContain("WITHDRAWN_AFTER_CORRECTION");
+    expect(deterministic).toContain(recordingUrl);
+    expect(deterministic).toContain("does not produce an official settlement result");
+    expect(deterministic).not.toMatch(/deploy and record/i);
+
+    const ux = contestRow("Compelling prediction-market UX");
+    expect(ux).toContain("**Partial**");
+    expect(ux).toContain("https://terminallylazy.github.io/matchflight/");
+    expect(ux).toContain(recordingUrl);
+    expect(ux).toMatch(/judge feedback|adoption/i);
+    expect(ux).not.toMatch(/capture and show|verified recording/i);
+
+    const mainnet = contestRow("Deployed mainnet/devnet build");
+    expect(mainnet).toContain("**Missing**");
+    expect(mainnet).toContain(
+      "No owner-authorized mainnet/devnet URL or run is recorded",
     );
+    expect(mainnet).toContain(
+      "owner-authorized mainnet/devnet run or an explicit simulated-only submission",
+    );
+    expect(mainnet).not.toMatch(/publish the scrubbed repository|enable Pages/i);
+
     for (const status of [
       "| Live or simulated ingestion | **Achieved publicly for simulation** |",
       "| Public repository | **Achieved publicly** |",

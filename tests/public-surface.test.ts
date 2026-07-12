@@ -675,6 +675,9 @@ describe("Pages release gate", () => {
     expect(workflow).toContain("cp -R public/. _site/");
     expect(workflow).toContain('test -z "$(find _site -type l -print -quit)"');
     expect(workflow).toContain("npm run verify:public -- _site");
+    expect(workflow).toMatch(
+      /uses: actions\/upload-pages-artifact@v4\n\s+with:\n\s+path: _site\n\s+include-hidden-files: true/,
+    );
     expect(workflow).not.toContain("expected=\"");
   });
 

@@ -2,6 +2,10 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { MatchFlightEngine, replay, verifyReport } from "../src/engine.js";
 import { parseNdjson } from "../src/storage.js";
+import {
+  REPORT_UNKNOWN_FIELD_CASES,
+  type MutablePersistedReport,
+} from "./report-unknown-field-cases.js";
 
 function fixture(name: string): unknown[] {
   return parseNdjson(readFileSync(new URL(`../fixtures/${name}`, import.meta.url), "utf8"));
@@ -226,6 +230,16 @@ describe("MatchFlightEngine", () => {
     tampered.counts.accepted = 999;
     expect(verifyReport(tampered).valid).toBe(false);
   });
+
+  it.each(REPORT_UNKNOWN_FIELD_CASES)(
+    "rejects an unbound field at $label before report checksumming",
+    ({ inject }) => {
+      const report = replay(fixture("correction-goal.ndjson"));
+      inject(report as unknown as MutablePersistedReport);
+
+      expect(() => verifyReport(report)).toThrow();
+    },
+  );
 
   it("rejects source events missing required TxLINE identity fields", () => {
     expect(() => replay([{ source: "synthetic", event: { fixtureId: 1 } }])).toThrow();

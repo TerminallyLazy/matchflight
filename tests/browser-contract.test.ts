@@ -1,11 +1,16 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { sha256Json } from "../src/canonical.js";
+import { verifyReport } from "../src/engine.js";
 import {
   canonicalJson,
   validateDemoSequence,
   sha256Text,
 } from "../public/contract.js";
+import {
+  REPORT_UNKNOWN_FIELD_CASES,
+  type MutablePersistedReport,
+} from "./report-unknown-field-cases.js";
 
 type DemoSequence = Record<string, any>;
 
@@ -142,6 +147,18 @@ describe("browser demo contract", () => {
 
     await expectCode(sequence, "NESTED_REPORT_INVALID");
   });
+
+  it.each(REPORT_UNKNOWN_FIELD_CASES)(
+    "keeps Node and browser rejection aligned for an unbound $label field",
+    async ({ inject }) => {
+      const sequence = cloneSequence();
+      const report = sequence.frames[1].report as MutablePersistedReport;
+      inject(report);
+
+      await expectCode(sequence, "REQUIRED_FIELD_MISSING");
+      expect(() => verifyReport(report)).toThrow();
+    },
+  );
 
   it("rejects report fingerprint disagreement across report, health, and resolution", async () => {
     const healthMismatch = cloneSequence();

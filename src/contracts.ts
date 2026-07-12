@@ -63,6 +63,8 @@ export const ProofObservationSchema = z.object({
   reason: z.string().optional(),
 });
 
+const PersistedProofObservationSchema = ProofObservationSchema.strict();
+
 export const IngestEnvelopeSchema = z.object({
   source: z.enum(["txline-live", "txline-historical", "synthetic"]),
   event: ScoreEventSchema,
@@ -96,7 +98,7 @@ export const SourceReferenceSchema = z.object({
   seq: NonNegativeInteger,
   eventId: NonNegativeInteger,
   identity: z.string(),
-});
+}).strict();
 
 export const AgentOutputSchema = z.object({
   outputId: z.string(),
@@ -108,7 +110,7 @@ export const AgentOutputSchema = z.object({
   dependencies: z.array(z.string()),
   parentOutputIds: z.array(z.string()),
   retractedByReceiptId: z.string().optional(),
-});
+}).strict();
 
 export const ExternalOutputRegistrationSchema = z
   .object({
@@ -140,12 +142,12 @@ export const EvidenceReceiptSchema = z.object({
   sourceReference: SourceReferenceSchema,
   sourceSha256: z.string().regex(/^[a-f0-9]{64}$/),
   proofStatus: ProofStatusSchema,
-  proof: ProofObservationSchema,
+  proof: PersistedProofObservationSchema,
   reasonCodes: z.array(ReasonCodeSchema),
   dependentOutputIds: z.array(z.string()),
   retractedOutputIds: z.array(z.string()),
   supersedesSourceIdentity: z.string().optional(),
-});
+}).strict();
 
 export const MatchFlightReportSchema = z.object({
   formatVersion: z.literal("matchflight-report/v1"),
@@ -160,11 +162,11 @@ export const MatchFlightReportSchema = z.object({
     quarantined: NonNegativeInteger,
     retracted: NonNegativeInteger,
     escalated: NonNegativeInteger,
-  }),
+  }).strict(),
   receipts: z.array(EvidenceReceiptSchema),
   outputs: z.array(AgentOutputSchema),
   reportFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
-});
+}).strict();
 
 export type ScoreEvent = z.infer<typeof ScoreEventSchema>;
 export type IngestEnvelope = z.infer<typeof IngestEnvelopeSchema>;

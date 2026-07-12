@@ -10,6 +10,10 @@ import { spawnSync } from "node:child_process";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  REPORT_UNKNOWN_FIELD_CASES,
+  type MutablePersistedReport,
+} from "./report-unknown-field-cases.js";
 
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
 const cliPath = join(repositoryRoot, "src/cli.ts");
@@ -100,6 +104,49 @@ describe("MatchFlight CLI", () => {
     expect(invalidResult.status).toBe(1);
     expect(JSON.parse(invalidResult.stdout)).toMatchObject({ valid: false });
   });
+
+  it.each(REPORT_UNKNOWN_FIELD_CASES)(
+    "rejects an unbound $label field through verify and verify-demo",
+    async ({ field, inject }) => {
+      const reportPath = join(temporaryDirectory, "correction-report.json");
+      const replayResult = runCli([
+        "replay",
+        "--input",
+        relative(temporaryDirectory, correctionFixturePath),
+        "--output",
+        "correction-report.json",
+      ]);
+      expect(replayResult.status).toBe(0);
+
+      const report = JSON.parse(
+        await readFile(reportPath, "utf8"),
+      ) as MutablePersistedReport;
+      inject(report);
+      await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`);
+
+      const invalidReport = runCli(["verify", "--report", "correction-report.json"]);
+      expect(invalidReport.status).toBe(1);
+      expect(invalidReport.stdout).toBe("");
+      expect(invalidReport.stderr).toContain("unrecognized_keys");
+      expect(invalidReport.stderr).toContain(field);
+
+      const sequencePath = await copyPublicSequence();
+      const sequence = JSON.parse(
+        await readFile(sequencePath, "utf8"),
+      ) as { frames: Array<{ report: MutablePersistedReport }> };
+      inject(sequence.frames[1]!.report);
+      await writeFile(sequencePath, `${JSON.stringify(sequence, null, 2)}\n`);
+
+      const invalidSequence = runCli([
+        "verify-demo",
+        "--sequence",
+        "public/demo-sequence.json",
+      ]);
+      expect(invalidSequence.status).toBe(1);
+      expect(invalidSequence.stderr).toBe("");
+      expect(JSON.parse(invalidSequence.stdout)).toMatchObject({ valid: false });
+    },
+  );
 
   it("verifies the strict public v2 sequence and rejects integrity tampering", async () => {
     const sequencePath = await copyPublicSequence();

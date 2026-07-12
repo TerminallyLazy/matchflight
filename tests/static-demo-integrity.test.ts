@@ -14,6 +14,10 @@ import {
   type StaticDemoSequenceBody,
 } from "../src/index.js";
 import { parseNdjson } from "../src/storage.js";
+import {
+  REPORT_UNKNOWN_FIELD_CASES,
+  type MutablePersistedReport,
+} from "./report-unknown-field-cases.js";
 
 const fixtureText = readFileSync(
   new URL("../fixtures/correction-goal.ndjson", import.meta.url),
@@ -202,4 +206,15 @@ describe("static demo integrity", () => {
     checksumTamper.integrity.checksum = "0".repeat(64);
     expect(verifyStaticDemoSequence(checksumTamper)).toMatchObject({ valid: false });
   });
+
+  it.each(REPORT_UNKNOWN_FIELD_CASES)(
+    "rejects an unbound $label field inside a v2 frame report",
+    ({ inject }) => {
+      const sequence = sealStaticDemoSequence(contractBody());
+      const tampered = structuredClone(sequence);
+      inject(tampered.frames[1].report as unknown as MutablePersistedReport);
+
+      expect(verifyStaticDemoSequence(tampered)).toMatchObject({ valid: false });
+    },
+  );
 });

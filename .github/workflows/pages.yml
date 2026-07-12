@@ -41,7 +41,7 @@ jobs:
           test -z "$(find _site -type l -print -quit)"
           npm run verify:public -- _site
       - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
           include-hidden-files: true

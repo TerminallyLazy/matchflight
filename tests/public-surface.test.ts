@@ -637,7 +637,7 @@ describe("Pages release gate", () => {
       "actions/checkout@v4",
       "actions/setup-node@v4",
       "actions/configure-pages@v5",
-      "actions/upload-pages-artifact@v4",
+      "actions/upload-pages-artifact@v5",
       "actions/deploy-pages@v4",
     ]);
 
@@ -660,7 +660,7 @@ describe("Pages release gate", () => {
       "cp -R public/. _site/",
       "npm run verify:public -- _site",
       "uses: actions/configure-pages@v5",
-      "uses: actions/upload-pages-artifact@v4",
+      "uses: actions/upload-pages-artifact@v5",
     ];
     let cursor = -1;
     const positions = orderedSteps.map((step) => {
@@ -676,7 +676,7 @@ describe("Pages release gate", () => {
     expect(workflow).toContain('test -z "$(find _site -type l -print -quit)"');
     expect(workflow).toContain("npm run verify:public -- _site");
     expect(workflow).toMatch(
-      /uses: actions\/upload-pages-artifact@v4\n\s+with:\n\s+path: _site\n\s+include-hidden-files: true/,
+      /uses: actions\/upload-pages-artifact@v5\n\s+with:\n\s+path: _site\n\s+include-hidden-files: true/,
     );
     expect(workflow).not.toContain("expected=\"");
   });

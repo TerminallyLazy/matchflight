@@ -314,20 +314,36 @@ describe("agent-first repository narrative", () => {
     );
   });
 
-  it("keeps contest evidence local while publication and recording remain missing", () => {
+  it("records verified public simulation while unmet contest gates remain missing", () => {
     expect(contestEvidenceText).toContain(
       "| Agent-native shell/file bundle | **Achieved locally** |",
     );
     for (const status of [
+      "| Live or simulated ingestion | **Achieved publicly for simulation** |",
+      "| Public repository | **Achieved publicly** |",
+      "| Website/API endpoint | **Achieved publicly as a static Pages demo** |",
+    ]) {
+      expect(contestEvidenceText).toContain(status);
+    }
+    for (const status of [
+      "| TxLINE is primary data input | **Partial** |",
       "| Deployed mainnet/devnet build | **Missing** |",
-      "| Public repository | **Missing** |",
-      "| Website/API endpoint | **Missing publicly** |",
       "| Demo video <= 5 minutes | **Missing** |",
+      "| Human-owned submission | **Missing** |",
     ]) {
       expect(contestEvidenceText).toContain(status);
     }
     expect(contestEvidenceText).toContain(
-      "The declared GitHub and Pages URLs are targets, not verified public evidence.",
+      "https://github.com/TerminallyLazy/matchflight",
+    );
+    expect(contestEvidenceText).toContain(
+      "https://terminallylazy.github.io/matchflight/",
+    );
+    expect(contestEvidenceText).toContain(
+      "https://github.com/TerminallyLazy/matchflight/actions/runs/29185096369",
+    );
+    expect(contestEvidenceText).toContain(
+      "They do not change the missing mainnet/devnet, video, live-TxLINE, or human-owned Superteam submission statuses above.",
     );
   });
 

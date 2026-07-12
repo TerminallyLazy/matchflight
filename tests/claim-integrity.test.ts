@@ -269,11 +269,11 @@ describe("agent-first repository narrative", () => {
       "PROVISIONAL_YES -> WITHDRAWN_AFTER_CORRECTION",
       "3 dependent agent outputs retracted",
       "## Architecture: engine → immutable files → derived browser",
-      "## Public machine artifacts",
+      "## Verified public release evidence",
       "## Correction and retraction semantics",
       "## Authority and checksum boundary",
       "## Provider status",
-      "## Development and complete release gate",
+      "## Development and release gates",
     ]);
 
     expect(readmeText.slice(0, 900)).not.toMatch(/contest|superteam|\bMCP\b/i);
@@ -322,6 +322,71 @@ describe("agent-first repository narrative", () => {
     expect(demoScriptText).toContain(
       "The captions must make the recording comprehensible without audio.",
     );
+  });
+
+  it("aligns publication docs to the existing verified proof without widening unmet gates", () => {
+    expect(readmeText).toContain("## Verified public release evidence");
+    expect(readmeText).toContain(recordingUrl);
+    expect(readmeText).not.toContain(
+      "not evidence that the repository, Pages deployment, or recording is live",
+    );
+    expect(readmeText).not.toContain(
+      "Neither document is evidence that deployment, recording, submission, or outreach has occurred.",
+    );
+
+    expect(demoScriptText).toContain(
+      "This storyboard produced the existing verified 52.000-second recording:",
+    );
+    expect(demoScriptText).toContain(recordingUrl);
+    expect(demoScriptText).toContain(
+      "No replacement recording is claimed by this documentation update.",
+    );
+    expect(demoScriptText).not.toContain(
+      "not evidence that a video has been recorded or published",
+    );
+
+    const deterministic = contestRow("Deterministic resolution/validation");
+    expect(deterministic).toContain(
+      "The public contract records `PROVISIONAL_YES` moving to `WITHDRAWN_AFTER_CORRECTION`",
+    );
+    expect(deterministic).toContain(
+      "The existing recording communicates the same provisional-to-withdrawn causal story",
+    );
+    expect(deterministic).not.toMatch(
+      /recording[^|]*show `PROVISIONAL_YES` moving to `WITHDRAWN_AFTER_CORRECTION`/i,
+    );
+
+    for (const status of [
+      "| Proof verification | **Missing** |",
+      "| Deployed mainnet/devnet build | **Missing** |",
+      "| TxLINE API feedback | **Drafted, not delivered** |",
+      "| Human-owned submission | **Missing** |",
+    ]) {
+      expect(contestEvidenceText).toContain(status);
+    }
+    expect(outreachText).toMatch(
+      /^DRAFT — DO NOT SEND WITHOUT EXACT-COPY REVIEW$/m,
+    );
+
+    for (const achieved of [
+      "- [x] final UI shows the synthetic mode and no-financial-authority boundary;",
+      "- [x] simulated mode is explicitly declared; no activated live/devnet run is claimed;",
+      "- [x] public repository URL resolves without authentication;",
+      "- [x] public static website URL resolves from a clean client;",
+      "- [x] no keys, tokens, licensed raw archives, or wallet actions are present;",
+    ]) {
+      expect(contestEvidenceText).toContain(achieved);
+    }
+    for (const incomplete of [
+      "- [ ] final tests and build pass at a recorded commit;",
+      "- [ ] an activated live/mainnet/devnet run is recorded;",
+      "- [ ] proof verification is implemented and recorded;",
+      "- [ ] video and docs name the exact TxLINE endpoints actually exercised;",
+      "- [ ] TxLINE API feedback is delivered and referenced;",
+      "- [ ] human owner reviews and completes the Superteam submission.",
+    ]) {
+      expect(contestEvidenceText).toContain(incomplete);
+    }
   });
 
   it("records verified public simulation while unmet contest gates remain missing", () => {

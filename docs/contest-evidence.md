@@ -38,7 +38,7 @@ The track emphasizes live or simulated TxLINE ingestion, a compelling prediction
 | Agent-native shell/file bundle | **Achieved publicly** | `npm run matchflight --` operates on repository files, while the public bundle exposes `llms.txt`, the [`.well-known/matchflight-agent.json`](https://terminallylazy.github.io/matchflight/.well-known/matchflight-agent.json) manifest, synthetic fixture, generated report and receipt, and validated four-scene browser projection. | Keep the machine manifest, files, commands, and derived browser contract version-aligned. |
 | TxLINE is primary data input | **Partial** | TxLINE event schema, synthetic TxLINE-shaped fixtures, and a typed client for the official score endpoints. | Exercise an activated mainnet/devnet stream or clearly label the final judging build as simulated TxLINE input. Do not claim a live run until recorded. |
 | Live or simulated ingestion | **Achieved publicly for simulation** | `npm run serve` replays deterministic synthetic events; the reviewed four-scene synthetic replay is deployed at <https://terminallylazy.github.io/matchflight/> and was verified by [Pages run 29185096369](https://github.com/TerminallyLazy/matchflight/actions/runs/29185096369). | Document that the final video uses simulation unless an owner-authorized live/devnet feed is separately activated and recorded. |
-| Deterministic resolution/validation | **Achieved publicly for synthetic proof** | The [public synthetic proof](https://terminallylazy.github.io/matchflight/) and [recording](https://github.com/TerminallyLazy/matchflight/releases/download/v0.1.0/matchflight-agent-native-demo.mp4) show `PROVISIONAL_YES` moving to `WITHDRAWN_AFTER_CORRECTION` with direct and transitive retractions; `finalOutcome` remains `null`, and unsafe ambiguity still quarantines or escalates. | Preserve the synthetic and provisional labels: MatchFlight withdraws a candidate and does not produce an official settlement result. |
+| Deterministic resolution/validation | **Achieved publicly for synthetic proof** | The public contract records `PROVISIONAL_YES` moving to `WITHDRAWN_AFTER_CORRECTION` with direct and transitive retractions. The existing recording communicates the same provisional-to-withdrawn causal story in visible natural-language captions: [52.000-second release asset](https://github.com/TerminallyLazy/matchflight/releases/download/v0.1.0/matchflight-agent-native-demo.mp4). `finalOutcome` remains `null`, and unsafe ambiguity still quarantines or escalates. | Preserve the synthetic and provisional labels: MatchFlight withdraws a candidate and does not produce an official settlement result. |
 | Compelling prediction-market UX | **Partial** | The [public flight recorder](https://terminallylazy.github.io/matchflight/) and [52-second video](https://github.com/TerminallyLazy/matchflight/releases/download/v0.1.0/matchflight-agent-native-demo.mp4) show four immutable scenes, revision-specific evidence, dependency edges, reason codes, a raw receipt, fail-closed state, and persistent authority limits. Browser coverage verifies keyboard controls, reduced motion, narrow reflow, announcements, and contrast. | Judge feedback and adoption evidence remain unmeasured; the polished proof is not represented as market validation. |
 | Proof verification | **Missing** | Proof-shape input is recorded; explicit proof failure quarantines. | Add an official verifier bound to the exact event before any `ACCEPT_AS_VERIFIED` claim. The report fingerprint alone is not proof. |
 | Deployed mainnet/devnet build | **Missing** | No owner-authorized mainnet/devnet URL or run is recorded. The public Pages surface is a static simulated proof and does not satisfy this gate. | Complete an owner-authorized mainnet/devnet run or an explicit simulated-only submission, if the track accepts that final mode. |
@@ -109,12 +109,14 @@ No raw TxLINE payload is committed. Public demo fixtures are synthetic and schem
 Do not mark this track ready until every item has an inspectable reference:
 
 - [ ] final tests and build pass at a recorded commit;
-- [ ] final UI shows the synthetic/live mode and no-financial-authority boundary;
-- [ ] activated live/devnet run is recorded, or simulated mode is explicitly declared;
-- [ ] public repository URL resolves without authentication;
-- [ ] public website/API/devnet URL resolves from a clean client;
+- [x] final UI shows the synthetic mode and no-financial-authority boundary;
+- [x] simulated mode is explicitly declared; no activated live/devnet run is claimed;
+- [x] public repository URL resolves without authentication;
+- [x] public static website URL resolves from a clean client;
 - [x] demo video is public and timed at no more than five minutes;
+- [ ] an activated live/mainnet/devnet run is recorded;
+- [ ] proof verification is implemented and recorded;
 - [ ] video and docs name the exact TxLINE endpoints actually exercised;
 - [ ] TxLINE API feedback is delivered and referenced;
-- [ ] no keys, tokens, licensed raw archives, or wallet actions are present;
+- [x] no keys, tokens, licensed raw archives, or wallet actions are present;
 - [ ] human owner reviews and completes the Superteam submission.

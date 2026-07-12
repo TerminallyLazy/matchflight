@@ -29,6 +29,9 @@ const announcement = requireElement("state-announcement");
 const rawFrame = requireElement("raw-frame");
 const checksum = requireElement("sequence-checksum");
 const progress = requireElement("scene-progress");
+const resolutionPathFrom = requireElement("resolution-path-from");
+const resolutionPathTo = requireElement("resolution-path-to");
+const resolutionCurrent = requireElement("resolution-current");
 const runtimeMode = requireElement("runtime-mode");
 const runtimeStatus = runtimeMode.closest(".runtime");
 if (runtimeStatus === null) throw new Error("Runtime status element is missing");
@@ -130,6 +133,22 @@ function distribute(items, top = 42, bottom = 378) {
 function renderGraph(frame) {
   const { lineage } = frame;
   const { sourceIds, outputIds, depths } = graphData(lineage);
+  const retractionWave = frame.sceneId === "MATCHFLIGHT_RETRACTED";
+  const retractionOrder = new Map(
+    lineage.retractedExternalOutputIds
+      .map((identifier) => ({
+        identifier,
+        depth: depths.get(identifier) ?? 1,
+      }))
+      .sort(
+        (left, right) =>
+          left.depth - right.depth || left.identifier.localeCompare(right.identifier),
+      )
+      .map(({ identifier, depth }, order) => [
+        identifier,
+        { kind: depth > 1 ? "transitive" : "direct", order },
+      ]),
+  );
   const sourceY = distribute(sourceIds, 126, 294);
   const groupedOutputs = new Map();
   for (const identifier of outputIds) {
@@ -166,9 +185,27 @@ function renderGraph(frame) {
     const bend = Math.max(42, (endX - startX) / 2);
     const retracted = lineage.retractedExternalOutputIds.includes(toId);
     const corrected = fromId === lineage.correctionSourceIdentity;
+    const wave = retractionWave ? retractionOrder.get(toId) : undefined;
+    const classes = [
+      "graph-edge",
+      `graph-edge--${corrected || retracted ? "invalidated" : kind}`,
+    ];
+    if (wave) {
+      classes.push(
+        "graph-wave-target",
+        `graph-wave-target--${wave.kind}`,
+        `graph-wave-order-${wave.order}`,
+      );
+    }
     const path = createSvgElement("path", {
-      class: `graph-edge graph-edge--${corrected || retracted ? "invalidated" : kind}`,
+      class: classes.join(" "),
       d: `M ${startX} ${startY} C ${startX + bend} ${startY}, ${endX - bend} ${endY}, ${endX} ${endY}`,
+      ...(wave
+        ? {
+            "data-retraction-kind": wave.kind,
+            "data-retraction-order": wave.order,
+          }
+        : {}),
     });
     const title = createSvgElement("title");
     title.textContent = `${fromId} to ${toId}`;
@@ -190,6 +227,7 @@ function renderGraph(frame) {
       kind === "source" && identifier === lineage.correctionSourceIdentity;
     const isRetracted = lineage.retractedExternalOutputIds.includes(identifier);
     const isExternal = lineage.externalOutputIds.includes(identifier);
+    const wave = retractionWave ? retractionOrder.get(identifier) : undefined;
     const stateName = isCorrection
       ? "correction"
       : isRetracted
@@ -206,9 +244,24 @@ function renderGraph(frame) {
           : isExternal
             ? "EXTERNAL DEPENDENT"
             : "MATCHFLIGHT ARTIFACT";
+    const classes = ["graph-node", `graph-node--${stateName}`];
+    if (wave) {
+      classes.push(
+        "graph-wave-target",
+        `graph-wave-target--${wave.kind}`,
+        `graph-wave-order-${wave.order}`,
+      );
+    }
     const group = createSvgElement("g", {
-      class: `graph-node graph-node--${stateName}`,
+      class: classes.join(" "),
       "data-node-id": identifier,
+      "data-evidence-status": isRetracted ? "retracted" : "recorded",
+      ...(wave
+        ? {
+            "data-retraction-kind": wave.kind,
+            "data-retraction-order": wave.order,
+          }
+        : {}),
     });
     const rect = createSvgElement("rect", {
       x: position.x,
@@ -370,6 +423,12 @@ function renderScene() {
   if (frame === null || state.sequence === null) return;
 
   recorder.dataset.sceneId = frame.sceneId;
+  recorder.dataset.presentationState =
+    frame.sceneId === "SOURCE_CORRECTED"
+      ? "correction-focus"
+      : frame.sceneId === "MATCHFLIGHT_RETRACTED"
+        ? "retraction-wave"
+        : "evidence-recorded";
   renderPhaseRail(frame);
   setText("story-label", frame.story.label);
   setText("story-title", frame.story.title);
@@ -380,6 +439,16 @@ function renderScene() {
   renderReasonCodes(frame);
   rawFrame.textContent = JSON.stringify(frame, null, 2);
   checksum.textContent = `Unkeyed reproducibility checksum · SHA-256 ${state.sequence.integrity.checksum}`;
+  const provisionalFrame = state.sequence.frames.find(
+    (candidate) => candidate.sceneId === "AGENT_INFERRED",
+  );
+  const retractedFrame = state.sequence.frames.find(
+    (candidate) => candidate.sceneId === "MATCHFLIGHT_RETRACTED",
+  );
+  resolutionPathFrom.textContent = provisionalFrame.resolution.resolution.status;
+  resolutionPathTo.textContent = retractedFrame.resolution.resolution.status;
+  resolutionCurrent.textContent = frame.resolution.resolution.status;
+  resolutionCurrent.dataset.resolutionStatus = frame.resolution.resolution.status;
   progress.value = frame.story.step;
   progress.textContent = `Scene ${frame.story.step} of ${state.sequence.frames.length}`;
   progress.setAttribute(

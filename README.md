@@ -35,11 +35,13 @@ The command then prints the report fingerprint and repository-relative output pa
 
 The same correction can therefore be reproduced from the shell, inspected as JSON, and observed in a browser without making the browser part of the decision path.
 
-## Public machine artifacts
+## Verified public release evidence
 
-The reviewed bundle declares these final targets:
+The reviewed synthetic proof is published and resolves without authentication:
 
 - public demo: <https://terminallylazy.github.io/matchflight/>;
+- public repository: <https://github.com/TerminallyLazy/matchflight>;
+- existing verified 52.000-second recording: <https://github.com/TerminallyLazy/matchflight/releases/download/v0.1.0/matchflight-agent-native-demo.mp4>;
 - machine manifest: <https://terminallylazy.github.io/matchflight/.well-known/matchflight-agent.json>;
 - raw replay contract: <https://terminallylazy.github.io/matchflight/demo-sequence.json>;
 - agent-readable guide: [`public/llms.txt`](public/llms.txt);
@@ -47,7 +49,7 @@ The reviewed bundle declares these final targets:
 - derived report: [`public/artifacts/correction-report.json`](public/artifacts/correction-report.json);
 - correction receipt: [`public/artifacts/correction-receipt.json`](public/artifacts/correction-receipt.json).
 
-These URLs are concrete contract targets, not evidence that the repository, Pages deployment, or recording is live. Publication remains gated on clean-client verification.
+These links establish a public repository, static Pages proof, and existing release recording only. They do not establish live TxLINE ingestion, mainnet/devnet operation, official proof verification, adoption, or a contest submission.
 
 ## Correction and retraction semantics
 
@@ -79,7 +81,7 @@ The read-only TxLINE client is limited to the documented HTTPS origins and imple
 
 Optional market context remains isolated from execution. The Polymarket Gamma adapter reads bounded public metadata for one condition ID and never touches the CLOB. Kalshi network access remains disabled with `LICENSE_NOT_AUTHORIZED`; its fixtures are synthetic only.
 
-## Development and complete release gate
+## Development and release gates
 
 Local development and verification:
 
@@ -95,14 +97,12 @@ npm run test:browser
 
 For a local static preview, serve `public/` from a loopback-only HTTP server. The Pages workflow stages only the exact reviewed public allowlist; it excludes source, environment files, credentials, licensed raw data, and Node write routes.
 
-Release remains incomplete until fresh evidence confirms all of the following:
+The public repository, static Pages bundle, and existing 52-second recording have passed their publication gates. The remaining contest and authority gates are deliberately separate:
 
-- the scrubbed public repository resolves without authentication;
-- the Pages URL and every nested artifact resolve from a clean client;
-- the silent 52-second recording comes from that verified deployment;
-- simulated versus owner-authorized live/devnet input is stated accurately;
-- no secret, credential, licensed payload, wallet action, or financial capability is present;
-- any contest API feedback is delivered and referenced;
-- a human owner reviews the exact claims and performs any submission or outreach.
+- live or owner-authorized mainnet/devnet TxLINE input remains unverified;
+- official proof verification remains unimplemented;
+- TxLINE API feedback remains drafted but undelivered;
+- a human-owned Superteam submission remains missing;
+- outreach remains frozen pending separate exact-copy review.
 
-The current contest ledger remains separate at [`docs/contest-evidence.md`](docs/contest-evidence.md). The 52-second recording plan is [`docs/demo-script.md`](docs/demo-script.md). Neither document is evidence that deployment, recording, submission, or outreach has occurred.
+The current evidence and unmet gates are recorded in [`docs/contest-evidence.md`](docs/contest-evidence.md). The storyboard and evidence for the existing release recording are in [`docs/demo-script.md`](docs/demo-script.md). Neither document authorizes a submission, outreach send, wallet action, or provider activation.

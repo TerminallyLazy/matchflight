@@ -43,6 +43,18 @@
           <p id="story-label">Validating scene</p>
           <h3 id="story-title">Evidence sequence loading</h3>
           <p id="story-caption">Playback begins only after the complete public contract verifies.</p>
+          <div id="resolution-path" class="resolution-path" role="group" aria-label="Contract-derived resolution status">
+            <span class="resolution-path__label">Immutable resolution path</span>
+            <p class="resolution-path__route">
+              <strong id="resolution-path-from">Validating contract</strong>
+              <span aria-hidden="true">→</span>
+              <strong id="resolution-path-to">Validating contract</strong>
+            </p>
+            <p class="resolution-path__current">
+              Current frame
+              <strong id="resolution-current" data-resolution-status="validating">Validating contract</strong>
+            </p>
+          </div>
         </article>
         <figure class="dependency-trace">
           <svg id="dependency-graph" role="img" aria-labelledby="graph-title graph-description" viewBox="0 0 960 420">

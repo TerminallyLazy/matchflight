@@ -1,6 +1,9 @@
 # MatchFlight 52-second public demo storyboard
 
-This is a recording plan, not evidence that a video has been recorded or published. The target URL is <https://terminallylazy.github.io/matchflight/>, but it is not considered live until the freshly published build and every nested artifact pass clean-client verification.
+This storyboard produced the existing verified 52.000-second recording:
+<https://github.com/TerminallyLazy/matchflight/releases/download/v0.1.0/matchflight-agent-native-demo.mp4>
+
+That release asset was captured from the clean-client-verified deployment at <https://terminallylazy.github.io/matchflight/>. No replacement recording is claimed by this documentation update.
 
 Record only from the freshly verified public deployment. Wait for `#flight-recorder[data-contract-state="verified"]`, pause autoplay immediately, and preserve the page's built-in captions and immutable scene order. Do not add edit-only claims, live provider data, credentials, wallet UI, narration-dependent meaning, or a substitute local build. The captions must make the recording comprehensible without audio.
 
@@ -54,14 +57,16 @@ The six beats total exactly 52 seconds: 5 + 10 + 10 + 12 + 8 + 7.
 
 **Visible caption:** Evidence and data use only. No wagering, trading, signing, settlement, custody, or financial authority.
 
-## Recording acceptance gate
+## Recorded acceptance evidence
 
-- [ ] the six uninterrupted holds are exactly 5, 10, 10, 12, 8, and 7 seconds;
-- [ ] the total encoded duration is exactly 52 seconds with no hidden post-roll;
-- [ ] the source is the freshly verified HTTPS deployment, not localhost;
-- [ ] `data-contract-state="verified"` appears before the first beat;
-- [ ] all six built-in captions are readable without audio;
-- [ ] synthetic input and non-financial authority remain visible;
-- [ ] no token, credential, wallet extension, personal notification, or licensed raw event appears;
-- [ ] no official result, source-authentication, settlement, payout, adoption, or publication claim is introduced;
-- [ ] the final video URL remains absent from outreach until the recording itself is verified.
+- [x] the six uninterrupted holds are exactly 5, 10, 10, 12, 8, and 7 seconds;
+- [x] the total encoded duration is exactly 52 seconds with no hidden post-roll;
+- [x] the source is the freshly verified HTTPS deployment, not localhost;
+- [x] `data-contract-state="verified"` appears before the first beat;
+- [x] all six built-in captions are readable without audio;
+- [x] synthetic input and non-financial authority remain visible;
+- [x] no token, credential, wallet extension, personal notification, or licensed raw event appears;
+- [x] no official result, source-authentication, settlement, payout, adoption, or publication claim is introduced;
+- [x] the final video URL was added to the frozen outreach package only after the recording was verified.
+
+This evidence applies to the existing `v0.1.0` recording only. Any replacement requires the complete recording and publication gate again.

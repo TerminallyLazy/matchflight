@@ -146,6 +146,125 @@ test("manual playback follows sceneId order and exposes three retracted external
   expect(visibleIds).toEqual([...RETRACTED_EXTERNAL_IDS]);
 });
 
+test("keeps the contract-derived resolution path visible across immutable scenes", async ({
+  page,
+}) => {
+  await openVerifiedRecorder(page);
+  await pause(page);
+
+  const resolutionPath = page.locator("#resolution-path");
+  await expect(resolutionPath).toBeVisible();
+  await expect(page.locator("#resolution-path-from")).toHaveText("PROVISIONAL_YES");
+  await expect(page.locator("#resolution-path-to")).toHaveText(
+    "WITHDRAWN_AFTER_CORRECTION",
+  );
+  await expect(page.locator("#resolution-current")).toHaveText("PROVISIONAL_YES");
+  await expect(page.locator("#resolution-current")).toHaveAttribute(
+    "data-resolution-status",
+    "PROVISIONAL_YES",
+  );
+
+  await page.locator("#next-control").click();
+  await expect(page.locator("#resolution-current")).toHaveText("PROVISIONAL_YES");
+  await page.locator("#next-control").click();
+  await expect(page.locator("#resolution-current")).toHaveText(
+    "WITHDRAWN_AFTER_CORRECTION",
+  );
+
+  const correctedFrame = JSON.parse(
+    (await page.locator("#raw-frame").textContent()) ?? "",
+  );
+  const correctedChecksum = await page.locator("#sequence-checksum").innerText();
+  await page.locator("#next-control").click();
+  const retractedFrame = JSON.parse(
+    (await page.locator("#raw-frame").textContent()) ?? "",
+  );
+  const retractedChecksum = await page.locator("#sequence-checksum").innerText();
+
+  expect(correctedFrame.sceneId).toBe("SOURCE_CORRECTED");
+  expect(retractedFrame.sceneId).toBe("MATCHFLIGHT_RETRACTED");
+  expect(correctedFrame.report.reportFingerprint).toBe(
+    retractedFrame.report.reportFingerprint,
+  );
+  expect(correctedChecksum).toBe(retractedChecksum);
+});
+
+test("stages the scene-four retraction wave in direct-to-transitive order", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await openVerifiedRecorder(page);
+  await pause(page);
+  await page.locator("#next-control").click();
+  await page.locator("#next-control").click();
+
+  await expect(page.locator("#flight-recorder")).toHaveAttribute(
+    "data-presentation-state",
+    "correction-focus",
+  );
+  const correctedBranches = page.locator(
+    "#dependency-graph .graph-node[data-evidence-status='retracted']",
+  );
+  await expect(correctedBranches).toHaveCount(3);
+  await expect(correctedBranches.locator(".graph-node__type")).toHaveText([
+    "RETRACTED OUTPUT",
+    "RETRACTED OUTPUT",
+    "RETRACTED OUTPUT",
+  ]);
+
+  await page.locator("#next-control").click();
+  await expect(page.locator("#flight-recorder")).toHaveAttribute(
+    "data-presentation-state",
+    "retraction-wave",
+  );
+  const waveTargets = page.locator("#dependency-graph .graph-node.graph-wave-target");
+  await expect(waveTargets).toHaveCount(3);
+  const wave = await waveTargets.evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const style = getComputedStyle(node);
+      return {
+        id: node.getAttribute("data-node-id"),
+        status: node.getAttribute("data-evidence-status"),
+        kind: node.getAttribute("data-retraction-kind"),
+        order: Number(node.getAttribute("data-retraction-order")),
+        animationName: style.animationName,
+        animationDelay: Number.parseFloat(style.animationDelay) * 1_000,
+        label: node.querySelector(".graph-node__type")?.textContent,
+      };
+    }),
+  );
+  expect(wave).toEqual([
+    expect.objectContaining({
+      id: "agent-a.goal-alert",
+      status: "retracted",
+      kind: "direct",
+      order: 0,
+      animationName: "retraction-wave-in",
+      label: "RETRACTED OUTPUT",
+    }),
+    expect.objectContaining({
+      id: "agent-b.market-note",
+      status: "retracted",
+      kind: "direct",
+      order: 1,
+      animationName: "retraction-wave-in",
+      label: "RETRACTED OUTPUT",
+    }),
+    expect.objectContaining({
+      id: "agent-c.rollup",
+      status: "retracted",
+      kind: "transitive",
+      order: 2,
+      animationName: "retraction-wave-in",
+      label: "RETRACTED OUTPUT",
+    }),
+  ]);
+  expect(wave.map((target) => target.animationDelay)).toEqual(
+    [...wave.map((target) => target.animationDelay)].sort((left, right) => left - right),
+  );
+  expect(new Set(wave.map((target) => target.animationDelay)).size).toBe(3);
+});
+
 test("Previous, Replay, and Pause provide deterministic manual control", async ({ page }) => {
   await openVerifiedRecorder(page);
   await pause(page);
@@ -261,6 +380,42 @@ test.describe("reduced motion", () => {
       );
     }
     expect(new Set(announcements).size).toBe(4);
+
+    const waveTargets = page.locator(
+      "#dependency-graph .graph-node.graph-wave-target[data-evidence-status='retracted']",
+    );
+    await expect(waveTargets).toHaveCount(3);
+    const motionlessRetractions = await waveTargets.evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const style = getComputedStyle(node);
+        return {
+          animationName: style.animationName,
+          opacity: style.opacity,
+          transform: style.transform,
+          label: node.querySelector(".graph-node__type")?.textContent,
+        };
+      }),
+    );
+    expect(motionlessRetractions).toEqual([
+      {
+        animationName: "none",
+        opacity: "1",
+        transform: "none",
+        label: "RETRACTED OUTPUT",
+      },
+      {
+        animationName: "none",
+        opacity: "1",
+        transform: "none",
+        label: "RETRACTED OUTPUT",
+      },
+      {
+        animationName: "none",
+        opacity: "1",
+        transform: "none",
+        label: "RETRACTED OUTPUT",
+      },
+    ]);
   });
 });
 
@@ -316,35 +471,48 @@ test("financial authority tamper fails with the exact boundary category", async 
   await expect(page.locator("#phase-rail .is-active")).toHaveCount(0);
 });
 
-test("automatic traffic remains same-origin and artifact links stay inert", async ({ page }) => {
+test("the complete interactive journey uses only the exact same-origin request allowlist", async ({
+  page,
+}) => {
   const requests: string[] = [];
   page.on("request", (request) => requests.push(request.url()));
   await openVerifiedRecorder(page);
   await pause(page);
-  await page.waitForTimeout(250);
+
+  await page.locator("#next-control").click();
+  await page.locator("#previous-control").click();
+  await page.locator("#next-control").click();
+  await page.locator("#next-control").click();
+  await page.locator("#next-control").click();
+  await page.locator("#receipt-details summary").click();
+  await expect(page.locator("#raw-frame")).toBeVisible();
+  await page.locator(".authority-strip").scrollIntoViewIfNeeded();
+  await page.locator(".second-invariant").scrollIntoViewIfNeeded();
+  await page.locator("#replay-control").click();
+  await pause(page);
+  await page.waitForTimeout(1_500);
 
   const automaticHttpRequests = requests.filter((url) => url.startsWith("http"));
-  expect(automaticHttpRequests.length).toBeGreaterThan(4);
+  expect(automaticHttpRequests.length).toBeGreaterThan(8);
   expect(
     automaticHttpRequests.every(
       (url) => new URL(url).origin === expectedOrigin,
     ),
   ).toBe(true);
-  expect(automaticHttpRequests.some((url) => url.includes("github.com"))).toBe(false);
-  if (!remoteMode) {
-    expect(
-      automaticHttpRequests.some((url) =>
-        url.includes("terminallylazy.github.io"),
-      ),
-    ).toBe(false);
-  }
+  const expectedPaths = [
+    "/matchflight/",
+    "/matchflight/app.js",
+    "/matchflight/contract.js",
+    "/matchflight/demo-sequence.json",
+    "/matchflight/fonts/B612-Bold.woff2",
+    "/matchflight/fonts/B612-Regular.woff2",
+    "/matchflight/fonts/IBMPlexMono-Regular.woff2",
+    "/matchflight/health",
+    "/matchflight/styles.css",
+  ];
   expect(
-    requests.some((url) =>
-      ["correction-report.json", "correction-receipt.json", "matchflight-agent.json"].some(
-        (artifact) => url.includes(artifact),
-      ),
-    ),
-  ).toBe(false);
+    [...new Set(automaticHttpRequests.map((url) => new URL(url).pathname))].sort(),
+  ).toEqual(expectedPaths);
 });
 
 test("accessibility tree names the graph, controls, and parallel causal list", async ({
@@ -362,6 +530,9 @@ test("accessibility tree names the graph, controls, and parallel causal list", a
   ).toBeVisible();
   await expect(
     page.getByRole("list", { name: "Text evidence dependency trace" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("group", { name: "Contract-derived resolution status" }),
   ).toBeVisible();
 
   const session = await page.context().newCDPSession(page);
@@ -395,6 +566,10 @@ test("computed text contrast passes WCAG AA across normal and failure states", a
     "#story-label",
     "#story-title",
     "#story-caption",
+    ".resolution-path__label",
+    ".resolution-path__route strong",
+    ".resolution-path__current",
+    "#resolution-current",
     "#evidence-rail > *",
     ".recorder-controls button",
     ".authority-strip strong",

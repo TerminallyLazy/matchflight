@@ -17,34 +17,36 @@ export const STORYBOARD = Object.freeze([
   Object.freeze({
     name: "Hold hero and verified recorder",
     action: "hold",
-    target: ".hero",
+    target: "#hero-title",
+    expectedSceneId: "AGENT_OBSERVED",
     durationMs: 5_000,
   }),
   Object.freeze({
     name: "Advance to agent inferred",
     action: "next",
-    target: '[data-scene-id="AGENT_INFERRED"]',
-    sceneId: "AGENT_INFERRED",
+    target: "#next-control",
+    expectedSceneId: "AGENT_INFERRED",
     durationMs: 10_000,
   }),
   Object.freeze({
     name: "Advance to source corrected",
     action: "next",
-    target: '[data-scene-id="SOURCE_CORRECTED"]',
-    sceneId: "SOURCE_CORRECTED",
+    target: "#next-control",
+    expectedSceneId: "SOURCE_CORRECTED",
     durationMs: 10_000,
   }),
   Object.freeze({
     name: "Advance to MatchFlight retracted",
     action: "next",
-    target: '[data-scene-id="MATCHFLIGHT_RETRACTED"]',
-    sceneId: "MATCHFLIGHT_RETRACTED",
+    target: "#next-control",
+    expectedSceneId: "MATCHFLIGHT_RETRACTED",
     durationMs: 12_000,
   }),
   Object.freeze({
     name: "Open Receipt Inspector",
     action: "open-receipt",
     target: "#receipt-details",
+    expectedSceneId: "MATCHFLIGHT_RETRACTED",
     durationMs: 8_000,
   }),
   Object.freeze({
@@ -52,9 +54,14 @@ export const STORYBOARD = Object.freeze([
     action: "show-boundaries",
     target: ".authority-strip",
     secondaryTarget: ".second-invariant",
+    expectedSceneId: "MATCHFLIGHT_RETRACTED",
     durationMs: 7_000,
   }),
 ]);
+export const STORYBOARD_DURATION_MS = STORYBOARD.reduce(
+  (total, beat) => total + beat.durationMs,
+  0,
+);
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "::1", "[::1]", "localhost"]);
@@ -115,25 +122,19 @@ async function performBeat(page, beat) {
   if (beat.action === "hold") {
     await page.locator(beat.target).waitFor({ state: "visible" });
     await page.locator(beat.target).scrollIntoViewIfNeeded();
-    return;
-  }
-
-  if (beat.action === "next") {
-    await page.locator("#next-control").click();
-    await waitForScene(page, beat.sceneId);
-    if (beat.sceneId === "SOURCE_CORRECTED") {
+  } else if (beat.action === "next") {
+    await page.locator(beat.target).click();
+    await waitForScene(page, beat.expectedSceneId);
+    if (beat.expectedSceneId === "SOURCE_CORRECTED") {
       await page.locator("#reason-codes").waitFor({ state: "visible" });
     }
-    if (beat.sceneId === "MATCHFLIGHT_RETRACTED") {
+    if (beat.expectedSceneId === "MATCHFLIGHT_RETRACTED") {
       await page
         .locator('#evidence-rail [data-evidence-state="retracted"]')
         .first()
         .waitFor({ state: "visible" });
     }
-    return;
-  }
-
-  if (beat.action === "open-receipt") {
+  } else if (beat.action === "open-receipt") {
     const details = page.locator(beat.target);
     await details.waitFor({ state: "visible" });
     if (!(await details.evaluate((element) => element.open))) {
@@ -142,10 +143,7 @@ async function performBeat(page, beat) {
     await page.locator("#raw-frame").waitFor({ state: "visible" });
     await page.locator("#sequence-checksum").waitFor({ state: "visible" });
     await details.scrollIntoViewIfNeeded();
-    return;
-  }
-
-  if (beat.action === "show-boundaries") {
+  } else if (beat.action === "show-boundaries") {
     const authority = page.locator(beat.target);
     const secondInvariant = page.locator(beat.secondaryTarget);
     await authority.waitFor({ state: "visible" });
@@ -154,10 +152,17 @@ async function performBeat(page, beat) {
       const top = element.getBoundingClientRect().top + window.scrollY;
       window.scrollTo({ behavior: "instant", top: Math.max(0, top - 48) });
     });
-    return;
+  } else {
+    throw new Error(`Unsupported storyboard action: ${beat.action}`);
   }
 
-  throw new Error(`Unsupported storyboard action: ${beat.action}`);
+  await page
+    .locator(`#flight-recorder[data-scene-id="${beat.expectedSceneId}"]`)
+    .waitFor({ state: "visible" });
+}
+
+function elapsedMilliseconds(start, end = performance.now()) {
+  return Number((end - start).toFixed(3));
 }
 
 export async function recordPublicDemo(source = DEFAULT_PUBLIC_URL) {
@@ -175,10 +180,10 @@ export async function recordPublicDemo(source = DEFAULT_PUBLIC_URL) {
       recordVideo: { dir: temporaryRoot, size: VIEWPORT },
     });
 
-    const videoStartedAt = performance.now();
     const page = await context.newPage();
     const video = page.video();
     if (video === null) throw new Error("Playwright video capture did not start");
+    const videoStartedAt = performance.now();
 
     const response = await page.goto(requestedUrl.href, {
       waitUntil: "domcontentloaded",
@@ -197,12 +202,55 @@ export async function recordPublicDemo(source = DEFAULT_PUBLIC_URL) {
       .waitFor({ state: "visible", timeout: 30_000 });
     await pauseAutoplay(page);
     await waitForScene(page, "AGENT_OBSERVED");
-    const leadInMs = Math.round(performance.now() - videoStartedAt);
+    const storyboardStartedAt = performance.now();
+    const leadInMs = elapsedMilliseconds(videoStartedAt, storyboardStartedAt);
+    let cumulativeDurationMs = 0;
+    const beatTimings = [];
 
     for (const beat of STORYBOARD) {
+      const beatStartedAt = performance.now();
       await performBeat(page, beat);
-      await page.waitForTimeout(beat.durationMs);
+      const actionCompletedAt = performance.now();
+      cumulativeDurationMs += beat.durationMs;
+      const beatDeadline = storyboardStartedAt + cumulativeDurationMs;
+      const remainingMs = beatDeadline - performance.now();
+      if (remainingMs < 0) {
+        throw new Error(
+          `Storyboard action overran the ${beat.name} deadline by ${Math.abs(remainingMs).toFixed(3)} ms`,
+        );
+      }
+      await page.waitForTimeout(remainingMs);
+      const beatEndedAt = performance.now();
+      beatTimings.push({
+        name: beat.name,
+        target: beat.target,
+        expectedSceneId: beat.expectedSceneId,
+        scheduledStartMs: cumulativeDurationMs - beat.durationMs,
+        scheduledEndMs: cumulativeDurationMs,
+        actualStartMs: elapsedMilliseconds(storyboardStartedAt, beatStartedAt),
+        actionCompletedMs: elapsedMilliseconds(
+          storyboardStartedAt,
+          actionCompletedAt,
+        ),
+        actualEndMs: elapsedMilliseconds(storyboardStartedAt, beatEndedAt),
+        actionDurationMs: elapsedMilliseconds(beatStartedAt, actionCompletedAt),
+        waitDurationMs: elapsedMilliseconds(actionCompletedAt, beatEndedAt),
+        actualDurationMs: elapsedMilliseconds(beatStartedAt, beatEndedAt),
+        deadlineOverrunMs: Math.max(
+          0,
+          elapsedMilliseconds(beatDeadline, beatEndedAt),
+        ),
+      });
     }
+    const storyboardEndedAt = performance.now();
+    const actualStoryDurationMs = elapsedMilliseconds(
+      storyboardStartedAt,
+      storyboardEndedAt,
+    );
+    const timelineOverrunMs = Math.max(
+      0,
+      Number((actualStoryDurationMs - STORYBOARD_DURATION_MS).toFixed(3)),
+    );
 
     await context.close();
     context = undefined;
@@ -212,10 +260,6 @@ export async function recordPublicDemo(source = DEFAULT_PUBLIC_URL) {
 
     await mkdir(dirname(outputPath), { recursive: true });
     await moveFile(temporaryVideoPath, outputPath);
-    const storyDurationMs = STORYBOARD.reduce(
-      (total, beat) => total + beat.durationMs,
-      0,
-    );
     await writeFile(
       timingPath,
       `${JSON.stringify(
@@ -224,7 +268,10 @@ export async function recordPublicDemo(source = DEFAULT_PUBLIC_URL) {
           sourceUrl: finalUrl.href,
           viewport: VIEWPORT,
           leadInMs,
-          storyDurationMs,
+          storyDurationMs: STORYBOARD_DURATION_MS,
+          actualStoryDurationMs,
+          timelineOverrunMs,
+          beatTimings,
           storyboard: STORYBOARD,
         },
         null,
@@ -233,7 +280,14 @@ export async function recordPublicDemo(source = DEFAULT_PUBLIC_URL) {
       "utf8",
     );
 
-    return { leadInMs, outputPath, storyDurationMs, timingPath };
+    return {
+      actualStoryDurationMs,
+      leadInMs,
+      outputPath,
+      storyDurationMs: STORYBOARD_DURATION_MS,
+      timelineOverrunMs,
+      timingPath,
+    };
   } finally {
     if (context !== undefined) await context.close().catch(() => {});
     if (browser !== undefined) await browser.close().catch(() => {});
@@ -248,9 +302,18 @@ const isDirectInvocation =
 if (isDirectInvocation) {
   const source = process.argv[2] ?? DEFAULT_PUBLIC_URL;
   recordPublicDemo(source)
-    .then(({ leadInMs, outputPath, storyDurationMs, timingPath }) => {
+    .then(({
+      actualStoryDurationMs,
+      leadInMs,
+      outputPath,
+      storyDurationMs,
+      timelineOverrunMs,
+      timingPath,
+    }) => {
       console.log(`Recorded ${storyDurationMs} ms storyboard to ${outputPath}`);
-      console.log(`Timing sidecar ${timingPath} (leadInMs ${leadInMs})`);
+      console.log(
+        `Timing sidecar ${timingPath} (leadInMs ${leadInMs}, actualStoryDurationMs ${actualStoryDurationMs}, timelineOverrunMs ${timelineOverrunMs})`,
+      );
     })
     .catch((error) => {
       console.error(error instanceof Error ? error.message : String(error));

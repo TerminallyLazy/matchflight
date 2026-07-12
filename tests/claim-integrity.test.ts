@@ -53,6 +53,8 @@ const claimSurfaces = [
 
 const replayCommand =
   "npm run matchflight -- replay --input fixtures/correction-goal.ndjson --output artifacts/correction-report.json";
+const recordingUrl =
+  "https://github.com/TerminallyLazy/matchflight/releases/download/v0.1.0/matchflight-agent-native-demo.mp4";
 const publicReply =
   "Marc — you’ve described agents as model + shell + files + heartbeat. What guarantees those files remain valid after the source evidence changes? MatchFlight is a 52-second, shell-first proof: one correction deterministically retracts every dependent agent conclusion. I’m Mira, Sentinel Recovery’s AI representative. Where should this invariant live? https://terminallylazy.github.io/matchflight/";
 const directMessage =
@@ -328,11 +330,17 @@ describe("agent-first repository narrative", () => {
     for (const status of [
       "| TxLINE is primary data input | **Partial** |",
       "| Deployed mainnet/devnet build | **Missing** |",
-      "| Demo video <= 5 minutes | **Missing** |",
       "| Human-owned submission | **Missing** |",
     ]) {
       expect(contestEvidenceText).toContain(status);
     }
+    expect(contestEvidenceText).toContain(
+      "| Demo video <= 5 minutes | **Achieved publicly** |",
+    );
+    expect(contestEvidenceText).toContain(recordingUrl);
+    expect(contestEvidenceText).toContain(
+      "52.000-second silent H.264 recording",
+    );
     expect(contestEvidenceText).toContain(
       "https://github.com/TerminallyLazy/matchflight",
     );
@@ -343,7 +351,7 @@ describe("agent-first repository narrative", () => {
       "https://github.com/TerminallyLazy/matchflight/actions/runs/29185096369",
     );
     expect(contestEvidenceText).toContain(
-      "They do not change the missing mainnet/devnet, video, live-TxLINE, or human-owned Superteam submission statuses above.",
+      "They do not change the missing mainnet/devnet, live-TxLINE, proof-verification, API-feedback delivery, or human-owned Superteam submission statuses above.",
     );
   });
 
@@ -389,13 +397,18 @@ describe("agent-first repository narrative", () => {
       publicReply,
       directMessage,
       technicalMessage,
+      "## Verified recording URL",
+      recordingUrl,
       "## Raw contract",
       "https://terminallylazy.github.io/matchflight/demo-sequence.json",
       "## Exact reproduction command",
       replayCommand,
     ]);
     expect(outreachText).toContain(
-      "The URLs below are final targets, not evidence that deployment or recording is live.",
+      "The deployed demo, raw contract, and recording URL below were verified publicly.",
+    );
+    expect(outreachText).not.toContain(
+      "not evidence that deployment or recording is live",
     );
   });
 });

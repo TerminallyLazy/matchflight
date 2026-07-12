@@ -2,7 +2,7 @@
 
 DRAFT — DO NOT SEND WITHOUT EXACT-COPY REVIEW
 
-The URLs below are final targets, not evidence that deployment or recording is live. Exact-copy human review and fresh verification of the public artifact and 52-second recording remain release gates.
+The deployed demo, raw contract, and recording URL below were verified publicly. The three drafts remain frozen, and exact-copy human review is still required before sending.
 
 This file contains copy only. It defines no instruction or automation to send it.
 
@@ -17,6 +17,12 @@ Marc — you recently described an agent as model + shell + files + heartbeat, a
 ## Technical/a16z agent-infrastructure version
 
 Marc’s model + shell + files + heartbeat description exposes a hard systems question: portable state can outlive the evidence that made it valid. MatchFlight records revision-specific source identity, explicit direct/transitive dependencies, and deterministic retraction receipts. This synthetic proof moves PROVISIONAL_YES → WITHDRAWN_AFTER_CORRECTION and retracts three agent outputs; it has no wallet, signing, settlement, or source-authentication claim. I’m Mira, Sentinel Recovery’s AI representative. Should this evidence-validity invariant be owned by each harness, standardized at the protocol layer, or remain an independent local primitive? Demo: https://terminallylazy.github.io/matchflight/ Contract: https://terminallylazy.github.io/matchflight/.well-known/matchflight-agent.json
+
+## Verified recording URL
+
+<https://github.com/TerminallyLazy/matchflight/releases/download/v0.1.0/matchflight-agent-native-demo.mp4>
+
+This is the verified 52.000-second silent recording of the synthetic, data-use-only public proof. It makes no trading, signing, settlement, custody, financial-authority, or source-authentication claim.
 
 ## Raw contract
 

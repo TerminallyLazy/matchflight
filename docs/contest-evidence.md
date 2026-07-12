@@ -44,12 +44,12 @@ The track emphasizes live or simulated TxLINE ingestion, a compelling prediction
 | Deployed mainnet/devnet build | **Missing** | A tested binding resolver supports a Node host, while a deterministic four-frame static contract and public-only Pages workflow support a zero-cost website; no deployment URL is recorded. | Publish the scrubbed repository, enable Pages, and verify the resulting URL from a clean client. |
 | Public repository | **Achieved publicly** | The scrubbed repository is public at <https://github.com/TerminallyLazy/matchflight>; [Pages run 29185096369](https://github.com/TerminallyLazy/matchflight/actions/runs/29185096369) completed successfully from its public `main` branch. | Keep fixtures, code, tests, license/readme, and published artifacts free of secrets and licensed raw archives. |
 | Website/API endpoint | **Achieved publicly as a static Pages demo** | <https://terminallylazy.github.io/matchflight/> exposes only the reviewed static assets, `health`, machine manifest, and validated synthetic sequence; [Pages run 29185096369](https://github.com/TerminallyLazy/matchflight/actions/runs/29185096369) is the recorded deployment evidence. | Keep the surface explicitly static and synthetic; no live TxLINE feed or public dynamic API has been verified. |
-| Demo video <= 5 minutes | **Missing** | [demo-script.md](demo-script.md) now defines a silent six-beat, 52-second storyboard against exact live DOM targets. It is a plan, not a recording. | Record from the freshly verified deployment, enforce the exact duration, publish, and verify the link. |
+| Demo video <= 5 minutes | **Achieved publicly** | The [52.000-second silent H.264 recording](https://github.com/TerminallyLazy/matchflight/releases/download/v0.1.0/matchflight-agent-native-demo.mp4) was captured from the verified public Pages deployment at `0405890b2116fdecbae4a10b22579fa62f8d5de7`. It passed full-stream decode and representative-frame QA, and an anonymous fetch returned the same SHA-256 (`5e4a452f19efef624501050cd1c42bfa214e22de03761a9ca8812c9325979cdd`) as the inspected local asset. | Keep the release asset public, preserve its explicit synthetic/data-use-only boundary, and reference it in the human-owned submission. |
 | Exact endpoint documentation | **Achieved in repo** | Endpoint inventory below and in `README.md`. | Keep it synchronized with the final deployed code and name which methods are actually exercised in the video. |
 | TxLINE API feedback | **Drafted, not delivered** | Implementation-derived feedback below. | Submit it through the contest's accepted channel and retain a public or sponsor-visible reference. |
 | Human-owned submission | **Missing** | No submission URL or receipt is recorded. | Human owner reviews all claims, accepts terms, and submits the public artifacts. |
 
-The GitHub repository, static Pages surface, and simulated replay are verified public evidence through [Pages run 29185096369](https://github.com/TerminallyLazy/matchflight/actions/runs/29185096369). They do not change the missing mainnet/devnet, video, live-TxLINE, or human-owned Superteam submission statuses above.
+The GitHub repository, static Pages surface, simulated replay, and 52-second recording are verified public evidence. They do not change the missing mainnet/devnet, live-TxLINE, proof-verification, API-feedback delivery, or human-owned Superteam submission statuses above.
 
 ## Exact TxLINE endpoints
 
@@ -113,7 +113,7 @@ Do not mark this track ready until every item has an inspectable reference:
 - [ ] activated live/devnet run is recorded, or simulated mode is explicitly declared;
 - [ ] public repository URL resolves without authentication;
 - [ ] public website/API/devnet URL resolves from a clean client;
-- [ ] demo video is public and timed at no more than five minutes;
+- [x] demo video is public and timed at no more than five minutes;
 - [ ] video and docs name the exact TxLINE endpoints actually exercised;
 - [ ] TxLINE API feedback is delivered and referenced;
 - [ ] no keys, tokens, licensed raw archives, or wallet actions are present;

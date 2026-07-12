@@ -1,0 +1,39 @@
+{
+  "receiptId": "62f8064d74e99f3c1310603c50ba7447b16e07f48a0df1c9ee80c11e1bdf57f1",
+  "decision": "RETRACT_DEPENDENTS",
+  "scope": "data_use_only",
+  "financialAuthority": false,
+  "createdAt": "2026-07-10T18:02:00.000Z",
+  "ruleVersion": "matchflight-rules/1.0.0",
+  "source": "synthetic",
+  "sourceReference": {
+    "fixtureId": 2607002,
+    "connectionId": 92,
+    "seq": 102,
+    "eventId": 12,
+    "identity": "2607002:92:102"
+  },
+  "sourceSha256": "a44a060e3c2fb83fc099868790d02937ad730c6f0b8b0415deaab7396749f81a",
+  "proofStatus": "shape-valid",
+  "proof": {
+    "status": "shape-valid",
+    "method": "synthetic-proof-shape",
+    "network": "synthetic"
+  },
+  "reasonCodes": [
+    "AMEND_TARGET_FOUND"
+  ],
+  "dependentOutputIds": [
+    "0dc08820e48fcd23b3c551068d2f487a06a2188d59876df9c21672a635a3b749",
+    "agent-a.goal-alert",
+    "agent-b.market-note",
+    "agent-c.rollup"
+  ],
+  "retractedOutputIds": [
+    "0dc08820e48fcd23b3c551068d2f487a06a2188d59876df9c21672a635a3b749",
+    "agent-a.goal-alert",
+    "agent-b.market-note",
+    "agent-c.rollup"
+  ],
+  "supersedesSourceIdentity": "2607002:92:101"
+}

@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Inspectable TxLINE evidence and correction-aware prediction resolution" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'" />
+    <title>Sentinel MatchFlight</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b6f63'/%3E%3Cpath d='M17 43V20h8l7 11 7-11h8v23h-8V32l-7 10-7-10v11z' fill='white'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="./styles.css" />
+    <script src="./app.js" type="module"></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="./" aria-label="Sentinel MatchFlight home">Sentinel <strong>MatchFlight</strong></a>
+      <p class="runtime"><span aria-hidden="true"></span><span id="runtime-mode">Validating deterministic contract</span></p>
+      <a href="https://github.com/TerminallyLazy/matchflight">View source</a>
+    </header>
+    <main>
+      <section class="hero" aria-labelledby="hero-title">
+        <p class="eyebrow">AGENT-NATIVE EVIDENCE INFRASTRUCTURE</p>
+        <p class="product-role">Flight recorder for autonomous decisions</p>
+        <h1 id="hero-title">Portable state is not valid state.</h1>
+        <p>When reality changes, MatchFlight identifies every conclusion that must change with it.</p>
+        <p>Every conclusion remains provisional until the complete public contract verifies.</p>
+        <div class="shell-command" aria-label="Repository-local replay command">
+          <span>shell / files / deterministic receipt</span>
+          <code>npm run matchflight -- replay --input fixtures/correction-goal.ndjson --output artifacts/correction-report.json</code>
+        </div>
+      </section>
+      <section id="flight-recorder" class="flight-recorder" aria-labelledby="recorder-title" data-contract-state="loading">
+        <header>
+          <p class="eyebrow">Synthetic TxLINE-shaped replay</p>
+          <h2 id="recorder-title">Evidence correction in four immutable scenes</h2>
+        </header>
+        <ol id="phase-rail" aria-label="Flight recorder scenes">
+          <li data-scene-id="AGENT_OBSERVED"><span>01</span>Agent observed</li>
+          <li data-scene-id="AGENT_INFERRED"><span>02</span>Agent inferred</li>
+          <li data-scene-id="SOURCE_CORRECTED"><span>03</span>Source corrected</li>
+          <li data-scene-id="MATCHFLIGHT_RETRACTED"><span>04</span>MatchFlight retracted</li>
+        </ol>
+        <article class="story-panel">
+          <p id="story-label">Validating scene</p>
+          <h3 id="story-title">Evidence sequence loading</h3>
+          <p id="story-caption">Playback begins only after the complete public contract verifies.</p>
+        </article>
+        <figure class="dependency-trace">
+          <svg id="dependency-graph" role="img" aria-labelledby="graph-title graph-description" viewBox="0 0 960 420">
+            <title id="graph-title">Agent evidence dependency trace</title>
+            <desc id="graph-description">Revision-specific source evidence connected to direct and transitive agent outputs.</desc>
+            <g id="graph-layer"></g>
+          </svg>
+          <figcaption>Every visible edge comes from the generated contract.</figcaption>
+        </figure>
+        <ol id="dependency-list" aria-label="Text evidence dependency trace"></ol>
+        <div id="evidence-rail" aria-label="Visible source evidence"></div>
+        <ul id="reason-codes" aria-label="Evidence reason codes"></ul>
+        <p id="state-announcement" class="visually-hidden" aria-live="polite" aria-atomic="true"></p>
+        <div class="recorder-controls" aria-label="Flight recorder controls">
+          <button id="pause-control" type="button" aria-pressed="false">Pause</button>
+          <button id="previous-control" type="button">Previous</button>
+          <button id="next-control" type="button">Next</button>
+          <button id="replay-control" type="button">Replay</button>
+          <progress id="scene-progress" max="4" value="1">Scene 1 of 4</progress>
+        </div>
+      </section>
+      <section class="receipt-inspector" aria-labelledby="receipt-title">
+        <p class="eyebrow">Machine evidence</p>
+        <h2 id="receipt-title">Receipt inspector</h2>
+        <p id="sequence-checksum">Unkeyed reproducibility checksum · validating</p>
+        <details id="receipt-details">
+          <summary>Inspect selected immutable frame</summary>
+          <pre id="raw-frame"><code>Frame available after contract validation.</code></pre>
+        </details>
+        <nav aria-label="Raw public artifacts">
+          <a href="./demo-sequence.json">Static replay contract</a>
+          <a href="./fixtures/correction-goal.ndjson">Synthetic fixture</a>
+          <a href="./artifacts/correction-report.json">Derived report</a>
+          <a href="./artifacts/correction-receipt.json">Correction receipt</a>
+          <a href="./llms.txt">llms.txt</a>
+          <a href="./.well-known/matchflight-agent.json">Agent contract</a>
+        </nav>
+      </section>
+      <aside class="authority-strip" aria-label="Authority boundary">
+        <strong>Evidence and data use only.</strong>
+        <span>No wagering.</span><span>No trading.</span><span>No signing.</span>
+        <span>No settlement.</span><span>No custody.</span><span>No financial authority.</span>
+      </aside>
+      <section class="second-invariant" aria-labelledby="second-invariant-title">
+        <p class="eyebrow">A second outside-the-model invariant</p>
+        <h2 id="second-invariant-title">Constrain authority before action; preserve evidence validity after observation.</h2>
+        <p>Sentinel Payment Boundary is a separate local, read-only preflight for declared payment metadata before delegated wallet authority is considered.</p>
+        <a href="https://terminallylazy.github.io/sentinel-recovery-support/">Inspect the pre-action boundary</a>
+      </section>
+      <section id="evidence-failure" class="failure-state" aria-labelledby="failure-title" hidden>
+        <p class="eyebrow">Fail closed</p>
+        <h2 id="failure-title">Evidence sequence unavailable</h2>
+        <p id="failure-category">The public contract did not validate.</p>
+        <a href="./demo-sequence.json">Inspect the raw contract</a>
+        <code>npm run generate:static-demo</code>
+      </section>
+    </main>
+    <footer>
+      <p>Synthetic evidence only. SHA-256 values are unkeyed reproducibility checks, not signatures, source authentication, or settlement proof.</p>
+    </footer>
+  </body>
+</html>

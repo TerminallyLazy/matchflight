@@ -1,0 +1,22 @@
+{
+  "formatVersion": "market-snapshot/v1",
+  "provider": "kalshi",
+  "acquisition": "synthetic-fixture",
+  "marketId": "KXSOCCER-TEST",
+  "observedAt": "2026-07-10T20:00:00.000Z",
+  "upstreamUpdatedAt": "2026-07-10T19:59:00.000Z",
+  "coverage": "point-in-time",
+  "semantic": {
+    "question": "Will Example FC win?",
+    "resolutionRules": "Synthetic test rules.",
+    "lifecycleStatus": "active",
+    "resolutionStatus": "unresolved",
+    "provisional": true,
+    "closesAt": "2026-07-10T22:00:00.000Z"
+  },
+  "volatile": {
+    "yesBid": "0.45",
+    "yesAsk": "0.47",
+    "volume": "120.00"
+  }
+}

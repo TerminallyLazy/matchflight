@@ -1,0 +1,120 @@
+# TxODDS Prediction Markets and Settlement evidence ledger
+
+Track facts below were checked against the first-party Superteam listing on 2026-07-10. Re-check status and wording immediately before submission.
+
+## Official opportunity
+
+- Track: **Prediction Markets and Settlement**
+- Status: open and global at the verification time
+- Deadline: **2026-07-19 23:59 UTC**
+- Prize pool: **18,000 USDT** (12,000 / 4,000 / 2,000)
+- Listing: <https://superteam.fun/earn/listing/prediction-markets-and-settlement>
+- Official TxLINE schema: <https://txline.txodds.com/docs/docs.yaml>
+- Official examples: <https://github.com/txodds/tx-on-chain/tree/main/examples/devnet>
+- Access note: the listing advertises free TxLINE premium World Cup access through the deadline; MatchFlight does not activate access on the owner's behalf.
+
+The listing accepts individuals, teams of up to three, and AI agents, while requiring a real person, team, or entity to own the submission. AI assistance does not transfer ownership or grant an agent financial authority.
+
+## What judges require
+
+The submission must be a working product, not a wireframe or concept. The published deliverables and screening gates include:
+
+- primary use of TxLINE data;
+- a deployed mainnet/devnet build;
+- a public repository;
+- a public demo video no longer than five minutes;
+- a working website, API, or devnet endpoint;
+- technical documentation naming the exact TxLINE endpoints used;
+- feedback on the TxLINE API experience;
+- a human-owned Superteam submission.
+
+The track emphasizes live or simulated TxLINE ingestion, a compelling prediction-market UX, and deterministic resolution or validation. The listing permits simulated TxLINE data for judging, but its ideal submission is a deployed build using TxLINE feeds. Proof verification is valuable, but MatchFlight must not imply cryptographic verification before it exists.
+
+## Requirement-by-requirement status
+
+| Gate | Status | Current evidence | What remains |
+| --- | --- | --- | --- |
+| Working product | **Achieved locally** | TypeScript engine, repository-local CLI, immutable report/receipt/static-sequence files, HTTP server, derived browser flight recorder, fixtures, and automated tests form a runnable local product. | Re-run the final acceptance suite at a recorded commit, deploy it, and capture public evidence. |
+| Agent-native shell/file bundle | **Achieved locally** | `npm run matchflight --` operates on repository files; the reviewed local bundle includes `llms.txt`, `.well-known/matchflight-agent.json`, the synthetic fixture, generated report and receipt, and the validated four-scene browser projection. | Publish and verify the scrubbed repository and Pages artifact before describing any declared URL as live. |
+| TxLINE is primary data input | **Partial** | TxLINE event schema, synthetic TxLINE-shaped fixtures, and a typed client for the official score endpoints. | Exercise an activated mainnet/devnet stream or clearly label the final judging build as simulated TxLINE input. Do not claim a live run until recorded. |
+| Live or simulated ingestion | **Achieved locally for simulation** | `npm run serve` replays deterministic synthetic events; `/api/report` exposes the derived report. | Publicly deploy the allowed demo surface and document whether the final video uses simulation or an owner-authorized live/devnet feed. |
+| Deterministic resolution/validation | **Achieved locally** | The tested `prediction-resolution/v1` projection and `GET /api/resolution-demo` move from `WAITING_FOR_EVIDENCE` to `PROVISIONAL_YES`, then `WITHDRAWN_AFTER_CORRECTION`; `finalOutcome` remains `null`. Corrections also retract direct and transitive outputs, while unsafe ambiguity quarantines or escalates. | Deploy and record the flow. MatchFlight withdraws a provisional candidate; it does not produce an official settlement result. |
+| Compelling prediction-market UX | **Partial** | The local static flight recorder shows four immutable scenes, revision-specific evidence, direct/transitive dependency edges, reason codes, a raw receipt, fail-closed contract state, and persistent authority limits. Local browser coverage includes keyboard controls, reduced motion, narrow reflow, state announcements, and contrast. | Deploy publicly and show the complete journey in the verified recording. |
+| Proof verification | **Missing** | Proof-shape input is recorded; explicit proof failure quarantines. | Add an official verifier bound to the exact event before any `ACCEPT_AS_VERIFIED` claim. The report fingerprint alone is not proof. |
+| Deployed mainnet/devnet build | **Missing** | A tested binding resolver supports a Node host, while a deterministic four-frame static contract and public-only Pages workflow support a zero-cost website; no deployment URL is recorded. | Publish the scrubbed repository, enable Pages, and verify the resulting URL from a clean client. |
+| Public repository | **Missing** | This checkout has no configured Git remote. | Publish a scrubbed repository with fixtures, code, tests, license/readme, and no secrets or licensed raw archives. |
+| Website/API endpoint | **Missing publicly** | Local server routes remain available for development, and the local agent-native Pages bundle exposes only reviewed static assets, `health`, the machine manifest, and the validated synthetic sequence. | Deploy and verify the exact public URL from a clean client; expose only the staged `public/` artifact. |
+| Demo video <= 5 minutes | **Missing** | [demo-script.md](demo-script.md) now defines a silent six-beat, 52-second storyboard against exact live DOM targets. It is a plan, not a recording. | Record from the freshly verified deployment, enforce the exact duration, publish, and verify the link. |
+| Exact endpoint documentation | **Achieved in repo** | Endpoint inventory below and in `README.md`. | Keep it synchronized with the final deployed code and name which methods are actually exercised in the video. |
+| TxLINE API feedback | **Drafted, not delivered** | Implementation-derived feedback below. | Submit it through the contest's accepted channel and retain a public or sponsor-visible reference. |
+| Human-owned submission | **Missing** | No submission URL or receipt is recorded. | Human owner reviews all claims, accepts terms, and submits the public artifacts. |
+
+The declared GitHub and Pages URLs are targets, not verified public evidence. The local bundle, workflow, manifest, and recording plan do not change the missing repository, deployment, video, live-TxLINE, or submission statuses above.
+
+## Exact TxLINE endpoints
+
+Allowed origins:
+
+- `https://txline.txodds.com`
+- `https://txline-dev.txodds.com`
+
+Implemented read methods:
+
+1. `GET /api/scores/stream`
+   - SSE input used by `serve-live`;
+   - optional `fixtureId` query parameter;
+   - optional `Last-Event-ID` request header;
+   - `Authorization: Bearer <guest JWT>` and `X-Api-Token: <activated API token>`.
+2. `GET /api/scores/historical/{fixtureId}`
+   - bounded historical replay client method;
+   - implemented and tested, but not currently invoked by `serve-live`.
+3. `GET /api/scores/stat-validation?fixtureId={fixtureId}&seq={seq}&statKeys={commaSeparatedKeys}`
+   - bounded stat-validation client method;
+   - implemented, but not directly exercised by the current client test suite or bound to a cryptographic verifier or the demo flow.
+
+The client allowlists only the two exact HTTPS origins and rejects base paths, redirects, malformed event shapes, and oversized responses. None of these requests activate a subscription, create a wallet, sign, broadcast, wager, trade, settle, or move money.
+
+The local, derived demo endpoint is `GET /api/resolution-demo`. It is not a TxLINE endpoint and returns no official result or settlement proof; it projects the current MatchFlight report into the bounded `prediction-resolution/v1` view.
+
+The isolated public `POST /api/replay` helper accepts synthetic envelopes only. It rejects caller-labeled `txline-live` or `txline-historical` input because its reproducibility checksum is intentionally unkeyed and cannot authenticate a live source.
+
+The static Pages surface has no POST routes. It exposes only the generated four-frame synthetic replay and public UI assets; the Node replay and output-registration endpoints are not part of that artifact.
+
+## API feedback draft
+
+This is implementation-derived feedback, not proof that feedback has been submitted:
+
+1. Document a stable correction/supersession identifier in score events so consumers do not need to infer the target of `Action Amend` from nested `Previous` and `New` values.
+2. Specify the SSE resume contract for `Last-Event-ID`, sequence gaps, replay windows, and whether fixture-filtered streams preserve global or per-fixture ordering.
+3. Publish a complete response schema and verification procedure for `/api/scores/stat-validation`, including the exact event fields and network state bound by a proof.
+4. State response-size expectations and rate limits for historical replay so clients can choose safe bounds and backoff behavior.
+5. Provide explicit hackathon guidance for screenshots, videos, derived receipts, and public demos so teams can demonstrate value without redistributing licensed raw events.
+
+## Market-context adapters are not the core feed
+
+- Polymarket: a bounded, read-only Gamma `GET /markets` metadata adapter for one condition ID. It does not use the CLOB and is not wired into the public demo.
+- Kalshi: network access is hard-disabled with `LICENSE_NOT_AUTHORIZED`; only synthetic fixtures are accepted.
+- Provider-neutral snapshots can retract dependent analysis when semantic metadata changes, but they cannot prove an official market outcome or settlement.
+
+TxLINE remains the contest's primary event-data path. These adapters must not be presented as trading integrations or substitutes for TxLINE.
+
+## Activation, authority, and data boundary
+
+The owner must separately activate any required TxLINE access and provide the resulting guest JWT and API token as runtime secrets. MatchFlight never requests a private key, signs an activation, connects a wallet, or broadens the owner's delegated authority.
+
+No raw TxLINE payload is committed. Public demo fixtures are synthetic and schema-shaped. Runtime credentials and live payload archives stay out of source control. Before deployment, the human owner must confirm what derived data the sponsor permits the public surface to display.
+
+## Submission proof checklist
+
+Do not mark this track ready until every item has an inspectable reference:
+
+- [ ] final tests and build pass at a recorded commit;
+- [ ] final UI shows the synthetic/live mode and no-financial-authority boundary;
+- [ ] activated live/devnet run is recorded, or simulated mode is explicitly declared;
+- [ ] public repository URL resolves without authentication;
+- [ ] public website/API/devnet URL resolves from a clean client;
+- [ ] demo video is public and timed at no more than five minutes;
+- [ ] video and docs name the exact TxLINE endpoints actually exercised;
+- [ ] TxLINE API feedback is delivered and referenced;
+- [ ] no keys, tokens, licensed raw archives, or wallet actions are present;
+- [ ] human owner reviews and completes the Superteam submission.

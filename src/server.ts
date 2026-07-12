@@ -1,0 +1,186 @@
+import { createReadStream, existsSync } from "node:fs";
+import { timingSafeEqual } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { extname, join, resolve } from "node:path";
+import { MatchFlightEngine } from "./engine.js";
+import { projectPredictionResolution } from "./prediction-resolution.js";
+import { parseNdjson } from "./storage.js";
+
+const MAX_REQUEST_BYTES = 1_048_576;
+
+function hasWriteCapability(request: IncomingMessage, expectedToken: string): boolean {
+  const expected = Buffer.from(`Bearer ${expectedToken}`, "utf8");
+  const actual = Buffer.from(request.headers.authorization ?? "", "utf8");
+  return actual.length === expected.length && timingSafeEqual(actual, expected);
+}
+
+function isSameHostOrigin(request: IncomingMessage): boolean {
+  const origin = request.headers.origin;
+  if (!origin) return true;
+  try {
+    return new URL(origin).host === request.headers.host;
+  } catch {
+    return false;
+  }
+}
+
+function json(response: ServerResponse, status: number, value: unknown): void {
+  const body = JSON.stringify(value, null, 2);
+  response.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Content-Length": Buffer.byteLength(body),
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+  });
+  response.end(body);
+}
+
+async function readBody(request: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  let length = 0;
+  for await (const chunk of request) {
+    const buffer = Buffer.from(chunk);
+    length += buffer.length;
+    if (length > MAX_REQUEST_BYTES) throw new Error("request body exceeds 1 MiB");
+    chunks.push(buffer);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
+}
+
+function serveStatic(response: ServerResponse, publicDir: string, pathname: string): void {
+  const relative = pathname === "/" ? "index.html" : pathname.slice(1);
+  const fullPath = resolve(publicDir, relative);
+  if (!fullPath.startsWith(`${resolve(publicDir)}/`) || !existsSync(fullPath)) {
+    json(response, 404, { error: "not_found" });
+    return;
+  }
+  const contentTypes: Record<string, string> = {
+    ".html": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+  };
+  response.writeHead(200, {
+    "Content-Type": contentTypes[extname(fullPath)] ?? "application/octet-stream",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  });
+  createReadStream(fullPath).pipe(response);
+}
+
+export async function startServer(options: {
+  inputPath?: string;
+  port?: number;
+  host?: string;
+  publicDir?: string;
+  engine?: MatchFlightEngine;
+  mode?: "empty" | "synthetic-replay" | "txline-live";
+  stepMs?: number;
+  writeToken?: string;
+} = {}): Promise<{ close: () => Promise<void>; url: string }> {
+  const engine = options.engine ?? new MatchFlightEngine();
+  let replayInputs: unknown[] = [];
+  let replayError: string | null = null;
+  if (options.inputPath) {
+    replayInputs = parseNdjson(await readFile(options.inputPath, "utf8"));
+    if (!options.stepMs) engine.ingestMany(replayInputs);
+  }
+
+  const host = options.host ?? "127.0.0.1";
+  const port = options.port ?? 4174;
+  const publicDir = options.publicDir ?? join(process.cwd(), "public");
+  const server = createServer(async (request, response) => {
+    try {
+      const url = new URL(request.url ?? "/", `http://${request.headers.host ?? "localhost"}`);
+      if (request.method === "GET" && url.pathname === "/health") {
+        const report = engine.report();
+        json(response, 200, {
+          status: "ok",
+          mode: options.mode ?? (options.inputPath ? "synthetic-replay" : "empty"),
+          scope: report.scope,
+          financialAuthority: report.financialAuthority,
+          inputCount: report.inputCount,
+          reportFingerprint: report.reportFingerprint,
+          replayError,
+        });
+        return;
+      }
+      if (request.method === "GET" && url.pathname === "/api/report") {
+        json(response, 200, engine.report());
+        return;
+      }
+      if (request.method === "GET" && url.pathname === "/api/resolution-demo") {
+        json(response, 200, projectPredictionResolution(engine.report()));
+        return;
+      }
+      if (request.method === "POST" && url.pathname === "/api/replay") {
+        const body = await readBody(request);
+        if (!Array.isArray(body)) throw new Error("replay body must be an array of ingest envelopes");
+        if (body.some((envelope) =>
+          typeof envelope !== "object" || envelope === null || (envelope as { source?: unknown }).source !== "synthetic"
+        )) {
+          throw new Error("public replay accepts synthetic envelopes only");
+        }
+        json(response, 200, new MatchFlightEngine().ingestMany(body));
+        return;
+      }
+      if (request.method === "POST" && url.pathname === "/api/outputs") {
+        if (!options.writeToken) {
+          json(response, 403, { error: "write_disabled" });
+          return;
+        }
+        if (!hasWriteCapability(request, options.writeToken) || !isSameHostOrigin(request)) {
+          json(response, 403, { error: "forbidden" });
+          return;
+        }
+        if (!(request.headers["content-type"] ?? "").toLowerCase().startsWith("application/json")) {
+          json(response, 415, { error: "application_json_required" });
+          return;
+        }
+        json(response, 201, engine.registerOutput(await readBody(request)));
+        return;
+      }
+      if (request.method === "GET") {
+        serveStatic(response, publicDir, url.pathname);
+        return;
+      }
+      json(response, 405, { error: "method_not_allowed" });
+    } catch (error) {
+      json(response, 400, {
+        error: "invalid_request",
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+
+  await new Promise<void>((resolvePromise, reject) => {
+    server.once("error", reject);
+    server.listen(port, host, resolvePromise);
+  });
+  const address = server.address() as AddressInfo | null;
+  if (!address) throw new Error("MatchFlight server did not expose a listening address");
+  const replayTimers: NodeJS.Timeout[] = [];
+  if (options.stepMs && replayInputs.length > 0) {
+    replayInputs.forEach((input, index) => {
+      replayTimers.push(setTimeout(() => {
+        try {
+          engine.ingestMany([input]);
+        } catch (error) {
+          replayError = error instanceof Error ? error.message : String(error);
+        }
+      }, options.stepMs! * (index + 1)));
+    });
+  }
+
+  return {
+    url: `http://${host}:${address.port}`,
+    close: () => {
+      for (const timer of replayTimers) clearTimeout(timer);
+      return new Promise<void>((resolvePromise, reject) => {
+        server.close((error) => (error ? reject(error) : resolvePromise()));
+      });
+    },
+  };
+}

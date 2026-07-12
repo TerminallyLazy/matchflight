@@ -1,0 +1,34 @@
+{
+  "schemaVersion": "matchflight-agent/v1",
+  "name": "Sentinel MatchFlight",
+  "description": "Deterministic evidence-lineage flight recorder for autonomous decisions",
+  "homepage": "https://terminallylazy.github.io/matchflight/",
+  "repository": "https://github.com/TerminallyLazy/matchflight",
+  "interfaces": {
+    "shell": {
+      "runtime": "node>=22",
+      "command": "npm run matchflight -- replay --input fixtures/correction-goal.ndjson --output artifacts/correction-report.json",
+      "inputMediaType": "application/x-ndjson",
+      "outputMediaType": "application/json",
+      "outputFormatVersion": "matchflight-report/v1"
+    },
+    "staticReplay": {
+      "contract": "https://terminallylazy.github.io/matchflight/demo-sequence.json",
+      "formatVersion": "matchflight-static-demo/v2"
+    }
+  },
+  "authority": {
+    "scope": "data_use_only",
+    "financialAuthority": false,
+    "canTrade": false,
+    "canSign": false,
+    "canSettle": false,
+    "canVerifySettlement": false
+  },
+  "claims": {
+    "syntheticDemo": true,
+    "officialResult": false,
+    "liveTxlineVerified": false,
+    "checksumAuthenticatesSource": false
+  }
+}

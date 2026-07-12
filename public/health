@@ -1,0 +1,1 @@
+{"status":"ok","mode":"static-replay","scope":"data_use_only","financialAuthority":false,"staticDemo":"./demo-sequence.json","agentManifest":"./.well-known/matchflight-agent.json","llms":"./llms.txt"}

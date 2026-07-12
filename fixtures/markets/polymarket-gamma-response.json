@@ -1,0 +1,22 @@
+[
+  {
+    "id": "9001",
+    "question": "Will Example FC win?",
+    "conditionId": "0x1111111111111111111111111111111111111111111111111111111111111111",
+    "slug": "will-example-fc-win",
+    "description": "Synthetic market metadata used only for adapter tests.",
+    "resolutionSource": "Synthetic official source.",
+    "endDate": "2026-07-10T22:00:00.000Z",
+    "active": true,
+    "closed": false,
+    "updatedAt": "2026-07-10T19:59:00.000Z",
+    "umaResolutionStatus": "proposed",
+    "outcomes": "[\"Yes\",\"No\"]",
+    "outcomePrices": "[\"0.46\",\"0.54\"]",
+    "clobTokenIds": "[\"111\",\"222\"]",
+    "bestBid": 0.45,
+    "bestAsk": 0.47,
+    "acceptingOrders": true,
+    "marketMakerAddress": "0x2222222222222222222222222222222222222222"
+  }
+]

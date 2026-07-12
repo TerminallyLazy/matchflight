@@ -1,0 +1,108 @@
+# Sentinel MatchFlight
+
+Portable state is not valid state.
+
+MatchFlight is a deterministic, shell-first evidence-lineage flight recorder for autonomous decisions. It runs from files, records which revision-specific source evidence supports each agent conclusion, and retracts every direct and transitive dependent output when a correction invalidates that evidence. The browser is a derived view of immutable engine output, not the source of truth.
+
+## 20-second shell quickstart
+
+From this repository:
+
+```bash
+npm ci
+npm run build
+npm run matchflight -- replay --input fixtures/correction-goal.ndjson --output artifacts/correction-report.json
+```
+
+This package is private and is not published to npm. The `matchflight` command above is repository-local and requires the local build.
+
+## Expected replay summary
+
+The stable headline output is:
+
+```text
+PROVISIONAL_YES -> WITHDRAWN_AFTER_CORRECTION
+3 dependent agent outputs retracted
+```
+
+The command then prints the report fingerprint and repository-relative output path so another agent can inspect and verify the generated file.
+
+## Architecture: engine → immutable files → derived browser
+
+1. **Deterministic engine** — the TypeScript engine ingests the approved synthetic NDJSON fixture, assigns revision-specific identities, applies correction rules, and emits explicit receipts and dependency edges.
+2. **Immutable files** — the generated report, correction receipt, and four-frame `matchflight-static-demo/v2` sequence preserve the evidence and retraction state. They are the machine-readable handoff between runtimes and models.
+3. **Derived browser** — the static flight recorder validates the complete contract before playback, then renders only the selected immutable frame. It does not reproduce resolution rules, invent evidence, or fetch a live provider.
+
+The same correction can therefore be reproduced from the shell, inspected as JSON, and observed in a browser without making the browser part of the decision path.
+
+## Public machine artifacts
+
+The reviewed bundle declares these final targets:
+
+- public demo: <https://terminallylazy.github.io/matchflight/>;
+- machine manifest: <https://terminallylazy.github.io/matchflight/.well-known/matchflight-agent.json>;
+- raw replay contract: <https://terminallylazy.github.io/matchflight/demo-sequence.json>;
+- agent-readable guide: [`public/llms.txt`](public/llms.txt);
+- synthetic input: [`public/fixtures/correction-goal.ndjson`](public/fixtures/correction-goal.ndjson);
+- derived report: [`public/artifacts/correction-report.json`](public/artifacts/correction-report.json);
+- correction receipt: [`public/artifacts/correction-receipt.json`](public/artifacts/correction-receipt.json).
+
+These URLs are concrete contract targets, not evidence that the repository, Pages deployment, or recording is live. Publication remains gated on clean-client verification.
+
+## Correction and retraction semantics
+
+The committed replay contains four ordered scenes: `AGENT_OBSERVED`, `AGENT_INFERRED`, `SOURCE_CORRECTED`, and `MATCHFLIGHT_RETRACTED`.
+
+An apparent synthetic goal first supports a provisional `YES` candidate and three external-agent outputs. A later `Action Amend` changes the source record without rewriting history. MatchFlight preserves both source identities, emits `RETRACT_DEPENDENTS`, and retracts the direct outputs plus their transitive rollup. The bounded projection ends at `WITHDRAWN_AFTER_CORRECTION` with `finalOutcome: null`; it does not substitute a new official result.
+
+The engine also fails closed for sequence gaps, out-of-order events, conflicting duplicates, ambiguous amendments, overturned VAR goals, and explicit proof failure. Exact duplicates remain idempotent.
+
+## Authority and checksum boundary
+
+The public demo is synthetic and scoped to `data_use_only`. Every authority surface keeps `financialAuthority`, `canTrade`, `canSign`, `canSettle`, and `canVerifySettlement` false.
+
+MatchFlight does not wager, trade, place orders, sign, settle, hold custody, verify settlement, authenticate a source, or move funds. `PROVISIONAL_YES` is evidence state, not an official outcome, and `WITHDRAWN_AFTER_CORRECTION` is not a market settlement.
+
+Report fingerprints and the outer SHA-256 checksum are unkeyed reproducibility checks. They detect stale or modified bytes; they are not signatures, trusted timestamps, independent anchors, settlement proof, source-authentication proof, or proof of authorship.
+
+## Provider status
+
+The complete public journey uses committed synthetic TxLINE-shaped data. Live or devnet TxLINE connectivity has not been verified with owner-provided credentials, and no live payload is published.
+
+The read-only TxLINE client is limited to the documented HTTPS origins and implements:
+
+- `GET /api/scores/stream`;
+- `GET /api/scores/historical/{fixtureId}`;
+- `GET /api/scores/stat-validation?fixtureId={fixtureId}&seq={seq}&statKeys={commaSeparatedKeys}`.
+
+`serve-live` consumes the stream only after a human owner separately activates access and supplies authorized runtime credentials. Historical and stat-validation client methods are implemented, but stat-validation is not bound to an official verifier or the public demo.
+
+Optional market context remains isolated from execution. The Polymarket Gamma adapter reads bounded public metadata for one condition ID and never touches the CLOB. Kalshi network access remains disabled with `LICENSE_NOT_AUTHORIZED`; its fixtures are synthetic only.
+
+## Development and complete release gate
+
+Local development and verification:
+
+```bash
+npm run check
+npm test
+npm run build
+npm run generate:static-demo
+npm run matchflight -- verify-demo --sequence public/demo-sequence.json
+npm run verify:public
+npm run test:browser
+```
+
+For a local static preview, serve `public/` from a loopback-only HTTP server. The Pages workflow stages only the exact reviewed public allowlist; it excludes source, environment files, credentials, licensed raw data, and Node write routes.
+
+Release remains incomplete until fresh evidence confirms all of the following:
+
+- the scrubbed public repository resolves without authentication;
+- the Pages URL and every nested artifact resolve from a clean client;
+- the silent 52-second recording comes from that verified deployment;
+- simulated versus owner-authorized live/devnet input is stated accurately;
+- no secret, credential, licensed payload, wallet action, or financial capability is present;
+- any contest API feedback is delivered and referenced;
+- a human owner reviews the exact claims and performs any submission or outreach.
+
+The current contest ledger remains separate at [`docs/contest-evidence.md`](docs/contest-evidence.md). The 52-second recording plan is [`docs/demo-script.md`](docs/demo-script.md). Neither document is evidence that deployment, recording, submission, or outreach has occurred.

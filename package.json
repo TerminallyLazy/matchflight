@@ -1,0 +1,51 @@
+{
+  "name": "@sentinel/matchflight",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Correction-aware evidence lineage for TxLINE-driven agents",
+  "type": "module",
+  "bin": {
+    "matchflight": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "public"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "matchflight": "node dist/cli.js",
+    "copy:public-fonts": "node scripts/copy-public-fonts.mjs",
+    "test:browser": "playwright test",
+    "verify:public": "node scripts/verify-public-surface.mjs",
+    "record:public-demo": "node scripts/record-public-demo.mjs",
+    "demo": "tsx src/cli.ts replay --input fixtures/correction-goal.ndjson --output artifacts/correction-report.json",
+    "demo:all": "tsx src/demo.ts",
+    "generate:static-demo": "tsx src/static-demo-cli.ts",
+    "serve": "tsx src/cli.ts serve --input fixtures/correction-goal.ndjson --step-ms 900 --port 4174",
+    "start": "tsx src/cli.ts serve --input fixtures/correction-goal.ndjson --host 0.0.0.0"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "@fontsource/b612": "5.2.7",
+    "@fontsource/ibm-plex-mono": "5.2.7",
+    "@playwright/test": "1.61.1",
+    "@types/node": "^24.10.1",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3",
+    "vitest": "^4.0.15"
+  }
+}

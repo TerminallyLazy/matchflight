@@ -1,0 +1,61 @@
+name: Deploy MatchFlight static demo
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run copy:public-fonts
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+      - run: npm run generate:static-demo
+      - run: npm run matchflight -- verify-demo --sequence public/demo-sequence.json
+      - run: npm run verify:public
+      - run: npm run test:browser
+      - run: npm run verify:public
+      - name: Verify committed public bundle is current
+        run: git diff --exit-code -- public package-lock.json
+      - name: Stage verified public-only Pages artifact
+        run: |
+          mkdir -p _site
+          cp -R public/. _site/
+          test -z "$(find _site -type l -print -quit)"
+          npm run verify:public -- _site
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

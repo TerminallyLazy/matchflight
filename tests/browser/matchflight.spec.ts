@@ -1,0 +1,532 @@
+import { expect, test, type Page } from "@playwright/test";
+import { request as httpRequest } from "node:http";
+
+const SCENES = [
+  "Agent observed",
+  "Agent inferred",
+  "Source corrected",
+  "MatchFlight retracted",
+] as const;
+
+const RETRACTED_EXTERNAL_IDS = [
+  "agent-a.goal-alert",
+  "agent-b.market-note",
+  "agent-c.rollup",
+] as const;
+
+const LOCAL_BASE_URL = "http://127.0.0.1:4175/matchflight/";
+const configuredBaseUrl = process.env.MATCHFLIGHT_BASE_URL ?? LOCAL_BASE_URL;
+const expectedOrigin = new URL(configuredBaseUrl).origin;
+const remoteMode = process.env.MATCHFLIGHT_BASE_URL !== undefined;
+
+async function openVerifiedRecorder(page: Page) {
+  await page.goto("./");
+  await expect(page.locator("#flight-recorder")).toHaveAttribute(
+    "data-contract-state",
+    "verified",
+  );
+  await expect(page.locator("#story-label")).toHaveText(SCENES[0]);
+}
+
+async function pause(page: Page) {
+  const control = page.locator("#pause-control");
+  if ((await control.getAttribute("aria-pressed")) !== "true") {
+    await control.click();
+  }
+  await expect(control).toHaveAttribute("aria-pressed", "true");
+}
+
+async function rawStatus(path: string) {
+  return await new Promise<number>((resolve, reject) => {
+    const request = httpRequest(
+      {
+        host: "127.0.0.1",
+        port: 4175,
+        method: "GET",
+        path,
+      },
+      (response) => {
+        response.resume();
+        response.once("end", () => resolve(response.statusCode ?? 0));
+      },
+    );
+    request.once("error", reject);
+    request.end();
+  });
+}
+
+test("uses the requested local or remote base URL", async ({}, testInfo) => {
+  expect(testInfo.project.use.baseURL).toBe(configuredBaseUrl);
+});
+
+test("serves public GET and HEAD assets below the configured mount", async ({ request }) => {
+  const types = new Map([
+    ["./", "text/html"],
+    ["./app.js", "text/javascript"],
+    ["./styles.css", "text/css"],
+    ["./demo-sequence.json", "application/json"],
+    ["./health", "application/json"],
+    ["./fixtures/correction-goal.ndjson", "application/x-ndjson"],
+    ["./llms.txt", "text/plain"],
+    ["./fonts/B612-Regular.woff2", "font/woff2"],
+    ["./demo-sequence.json.sha256", "text/plain"],
+  ]);
+
+  for (const [path, type] of types) {
+    const response = await request.get(path);
+    expect(response.status(), path).toBe(200);
+    if (remoteMode) {
+      expect((await response.body()).length, path).toBeGreaterThan(0);
+    } else {
+      expect(response.headers()["content-type"], path).toContain(type);
+      expect(response.headers()["cache-control"], path).toContain("no-store");
+    }
+  }
+
+  const head = await request.head("./demo-sequence.json");
+  expect(head.status()).toBe(200);
+  expect(await head.body()).toHaveLength(0);
+
+  if (!remoteMode) {
+    const post = await request.post("./", { data: "forbidden" });
+    expect(post.status()).toBe(405);
+    expect(post.headers().allow).toBe("GET, HEAD");
+
+    expect(await rawStatus("/matchflight/%2e%2e/package.json")).toBe(400);
+    expect(await rawStatus("/matchflight/%2e%2e%2fpackage.json")).toBe(400);
+    expect(await rawStatus("/package.json")).toBe(404);
+  }
+});
+
+test("opens with the hero command and first recorder scene above the fold", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openVerifiedRecorder(page);
+
+  const visibleAboveFold = [
+    page.getByRole("heading", { level: 1, name: "Portable state is not valid state." }),
+    page.getByText("Flight recorder for autonomous decisions", { exact: true }),
+    page.locator(".shell-command code"),
+    page.locator("#story-title"),
+  ];
+  for (const locator of visibleAboveFold) {
+    await expect(locator).toBeVisible();
+    expect(
+      await locator.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        return box.top >= 0 && box.bottom <= window.innerHeight;
+      }),
+    ).toBe(true);
+  }
+  await pause(page);
+});
+
+test("manual playback follows sceneId order and exposes three retracted external outputs", async ({
+  page,
+}) => {
+  await openVerifiedRecorder(page);
+  await pause(page);
+
+  const observed: string[] = [(await page.locator("#story-label").textContent()) ?? ""];
+  for (let index = 1; index < SCENES.length; index += 1) {
+    await page.locator("#next-control").click();
+    await expect(page.locator("#story-label")).toHaveText(SCENES[index]);
+    observed.push((await page.locator("#story-label").textContent()) ?? "");
+  }
+  expect(observed).toEqual([...SCENES]);
+
+  const retracted = page.locator(
+    '#evidence-rail [data-evidence-state="retracted"]',
+  );
+  await expect(retracted).toHaveCount(3);
+  const visibleIds = await retracted.evaluateAll((elements) =>
+    elements.map((element) => element.getAttribute("data-evidence-id")),
+  );
+  expect(visibleIds).toEqual([...RETRACTED_EXTERNAL_IDS]);
+});
+
+test("Previous, Replay, and Pause provide deterministic manual control", async ({ page }) => {
+  await openVerifiedRecorder(page);
+  await pause(page);
+
+  await page.locator("#next-control").click();
+  await expect(page.locator("#story-label")).toHaveText(SCENES[1]);
+  await page.locator("#previous-control").click();
+  await expect(page.locator("#story-label")).toHaveText(SCENES[0]);
+
+  await page.locator("#next-control").click();
+  await page.locator("#next-control").click();
+  await expect(page.locator("#story-label")).toHaveText(SCENES[2]);
+  await page.locator("#replay-control").click();
+  await expect(page.locator("#story-label")).toHaveText(SCENES[0]);
+  await pause(page);
+
+  const frozenTitle = await page.locator("#story-title").innerText();
+  await page.waitForTimeout(4_650);
+  await expect(page.locator("#story-title")).toHaveText(frozenTitle);
+});
+
+test("recorder arrow keys preserve ordinary Tab and Enter button behavior", async ({ page }) => {
+  await openVerifiedRecorder(page);
+  await pause(page);
+
+  const pauseControl = page.locator("#pause-control");
+  await pauseControl.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator("#story-label")).toHaveText(SCENES[1]);
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.locator("#story-label")).toHaveText(SCENES[0]);
+
+  await pauseControl.focus();
+  await page.keyboard.press("Tab");
+  await expect(page.locator("#previous-control")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.locator("#next-control")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#story-label")).toHaveText(SCENES[1]);
+});
+
+test("390 by 844 preserves horizontal bounds and readable causal order", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openVerifiedRecorder(page);
+  await pause(page);
+  await page.locator("#next-control").click();
+
+  expect(
+    await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth ===
+        document.documentElement.clientWidth,
+    ),
+  ).toBe(true);
+
+  const causalItems = page.locator("#dependency-list li");
+  expect(await causalItems.count()).toBeGreaterThan(2);
+  for (const item of await causalItems.all()) {
+    await expect(item).toBeVisible();
+    expect(
+      await item.evaluate(
+        (element) => element.scrollWidth <= element.clientWidth + 1,
+      ),
+    ).toBe(true);
+    expect(
+      await item.locator("span").evaluate((element) =>
+        Number.parseFloat(getComputedStyle(element).fontSize),
+      ),
+    ).toBeGreaterThanOrEqual(11.5);
+  }
+
+  await testInfo.attach("matchflight-mobile", {
+    body: await page.screenshot({ fullPage: true }),
+    contentType: "image/png",
+  });
+});
+
+test.describe("reduced motion", () => {
+  test.use({ reducedMotion: "reduce" });
+
+  test("removes spatial transitions while preserving every state announcement", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await openVerifiedRecorder(page);
+    await pause(page);
+    await expect(page.locator("html")).toHaveAttribute("data-motion", "reduced");
+
+    const motion = await page.locator(".story-panel").evaluate((element) => {
+      const style = getComputedStyle(element);
+      return {
+        animationName: style.animationName,
+        transform: style.transform,
+        transitionDuration: style.transitionDuration,
+      };
+    });
+    expect(motion).toEqual({
+      animationName: "none",
+      transform: "none",
+      transitionDuration: "0s",
+    });
+
+    const announcements = [
+      await page.locator("#state-announcement").innerText(),
+    ];
+    for (let index = 1; index < SCENES.length; index += 1) {
+      await page.locator("#next-control").click();
+      await expect(page.locator("#story-label")).toHaveText(SCENES[index]);
+      announcements.push(
+        await page.locator("#state-announcement").innerText(),
+      );
+    }
+    expect(new Set(announcements).size).toBe(4);
+  });
+});
+
+test("checksum tamper fails closed without presenting an active phase", async ({ page }) => {
+  await page.route("**/demo-sequence.json", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.frames[0].story.caption = `${body.frames[0].story.caption} tampered`;
+    await route.fulfill({ response, json: body });
+  });
+
+  await page.goto("./");
+  const failure = page.locator("#evidence-failure");
+  await expect(failure).toBeVisible();
+  await expect(failure).toContainText("Evidence sequence unavailable");
+  await expect(page.locator("#failure-category")).toHaveText("CHECKSUM_MISMATCH");
+  await expect(page.locator(".runtime")).toHaveAttribute("data-status", "failure");
+  expect(
+    await page.locator(".runtime > span:first-child").evaluate(
+      (element) => getComputedStyle(element).backgroundColor,
+    ),
+  ).toBe("rgb(255, 77, 87)");
+  await expect(page.locator("#flight-recorder")).toBeHidden();
+  await expect(page.locator(".receipt-inspector")).toBeHidden();
+  await expect(page.locator(".second-invariant")).toBeHidden();
+  await expect(page.locator("#phase-rail .is-active")).toHaveCount(0);
+  await expect(failure.getByRole("link", { name: "Inspect the raw contract" })).toHaveAttribute(
+    "href",
+    "./demo-sequence.json",
+  );
+  await expect(failure.locator("code")).toHaveText("npm run generate:static-demo");
+  await expect(failure).not.toContainText(/provisional (yes|result)|final (outcome|result)/i);
+  expect(
+    await failure.evaluate(
+      (element) => element.getBoundingClientRect().top < window.innerHeight,
+    ),
+  ).toBe(true);
+});
+
+test("financial authority tamper fails with the exact boundary category", async ({ page }) => {
+  await page.route("**/demo-sequence.json", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.authority.financialAuthority = true;
+    await route.fulfill({ response, json: body });
+  });
+
+  await page.goto("./");
+  await expect(page.locator("#evidence-failure")).toBeVisible();
+  await expect(page.locator("#failure-category")).toHaveText(
+    "AUTHORITY_BOUNDARY_INVALID",
+  );
+  await expect(page.locator("#phase-rail .is-active")).toHaveCount(0);
+});
+
+test("automatic traffic remains same-origin and artifact links stay inert", async ({ page }) => {
+  const requests: string[] = [];
+  page.on("request", (request) => requests.push(request.url()));
+  await openVerifiedRecorder(page);
+  await pause(page);
+  await page.waitForTimeout(250);
+
+  const automaticHttpRequests = requests.filter((url) => url.startsWith("http"));
+  expect(automaticHttpRequests.length).toBeGreaterThan(4);
+  expect(
+    automaticHttpRequests.every(
+      (url) => new URL(url).origin === expectedOrigin,
+    ),
+  ).toBe(true);
+  expect(automaticHttpRequests.some((url) => url.includes("github.com"))).toBe(false);
+  if (!remoteMode) {
+    expect(
+      automaticHttpRequests.some((url) =>
+        url.includes("terminallylazy.github.io"),
+      ),
+    ).toBe(false);
+  }
+  expect(
+    requests.some((url) =>
+      ["correction-report.json", "correction-receipt.json", "matchflight-agent.json"].some(
+        (artifact) => url.includes(artifact),
+      ),
+    ),
+  ).toBe(false);
+});
+
+test("accessibility tree names the graph, controls, and parallel causal list", async ({
+  page,
+}) => {
+  await openVerifiedRecorder(page);
+  await pause(page);
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+  for (const name of ["Pause", "Previous", "Next", "Replay"]) {
+    await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
+  }
+  await expect(
+    page.getByRole("img", { name: "Agent evidence dependency trace" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("list", { name: "Text evidence dependency trace" }),
+  ).toBeVisible();
+
+  const session = await page.context().newCDPSession(page);
+  const tree = await session.send("Accessibility.getFullAXTree");
+  const namedRoles = new Set(["button", "link", "image", "heading", "progressbar"]);
+  const emptyNamedNodes = tree.nodes.filter(
+    (node) =>
+      !node.ignored &&
+      namedRoles.has(node.role?.value ?? "") &&
+      !(node.name?.value ?? "").trim(),
+  );
+  expect(emptyNamedNodes).toEqual([]);
+});
+
+test("computed text contrast passes WCAG AA across normal and failure states", async ({
+  page,
+}) => {
+  await openVerifiedRecorder(page);
+  await pause(page);
+
+  const normalSelectors = [
+    ".hero .eyebrow",
+    ".product-role",
+    "#hero-title",
+    ".hero > p",
+    ".shell-command span",
+    ".shell-command code",
+    "#flight-recorder > header .eyebrow",
+    "#recorder-title",
+    "#phase-rail li",
+    "#story-label",
+    "#story-title",
+    "#story-caption",
+    "#evidence-rail > *",
+    ".recorder-controls button",
+    ".authority-strip strong",
+    ".authority-strip span",
+  ];
+
+  const contrastFailures = await page.evaluate((selectors) => {
+    function channels(value: string) {
+      const values = value.match(/[\d.]+/g)?.map(Number) ?? [];
+      return values.slice(0, 3);
+    }
+    function luminance(rgb: number[]) {
+      const values = rgb.map((value) => {
+        const channel = value / 255;
+        return channel <= 0.04045
+          ? channel / 12.92
+          : ((channel + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * values[0] + 0.7152 * values[1] + 0.0722 * values[2];
+    }
+    function background(element: Element) {
+      let current: Element | null = element;
+      while (current) {
+        const color = getComputedStyle(current).backgroundColor;
+        if (color !== "rgba(0, 0, 0, 0)" && color !== "transparent") return color;
+        current = current.parentElement;
+      }
+      return getComputedStyle(document.body).backgroundColor;
+    }
+
+    return selectors.flatMap((selector) =>
+      [...document.querySelectorAll(selector)].flatMap((element) => {
+        if (!(element instanceof HTMLElement) || !element.checkVisibility()) return [];
+        const style = getComputedStyle(element);
+        const foreground = channels(style.color);
+        const backdrop = channels(background(element));
+        const lighter = Math.max(luminance(foreground), luminance(backdrop));
+        const darker = Math.min(luminance(foreground), luminance(backdrop));
+        const ratio = (lighter + 0.05) / (darker + 0.05);
+        const fontSize = Number.parseFloat(style.fontSize);
+        const weight = Number.parseInt(style.fontWeight, 10) || 400;
+        const large = fontSize >= 24 || (fontSize >= 18.66 && weight >= 700);
+        const minimum = large ? 3 : 4.5;
+        return ratio + 0.01 < minimum
+          ? [{ selector, text: element.innerText.slice(0, 80), ratio, minimum }]
+          : [];
+      }),
+    );
+  }, normalSelectors);
+  expect(contrastFailures).toEqual([]);
+
+  await page.route("**/demo-sequence.json", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.integrity.checksum = "0".repeat(64);
+    await route.fulfill({ response, json: body });
+  });
+  await page.reload();
+  await expect(page.locator("#evidence-failure")).toBeVisible();
+
+  const failureContrast = await page.evaluate(() => {
+    function channels(value: string) {
+      return (value.match(/[\d.]+/g)?.map(Number) ?? []).slice(0, 3);
+    }
+    function luminance(rgb: number[]) {
+      const values = rgb.map((value) => {
+        const channel = value / 255;
+        return channel <= 0.04045
+          ? channel / 12.92
+          : ((channel + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * values[0] + 0.7152 * values[1] + 0.0722 * values[2];
+    }
+    const container = document.querySelector("#evidence-failure");
+    if (!(container instanceof HTMLElement)) return [{ element: "missing", ratio: 0 }];
+    const background = channels(getComputedStyle(container).backgroundColor);
+    return [...container.querySelectorAll(".eyebrow, h2, p, a, code")].flatMap(
+      (element) => {
+        const foreground = channels(getComputedStyle(element).color);
+        const lighter = Math.max(luminance(foreground), luminance(background));
+        const darker = Math.min(luminance(foreground), luminance(background));
+        const ratio = (lighter + 0.05) / (darker + 0.05);
+        return ratio + 0.01 < 4.5
+          ? [{ element: element.textContent?.slice(0, 80), ratio }]
+          : [];
+      },
+    );
+  });
+  expect(failureContrast).toEqual([]);
+});
+
+test("live region emits one polite announcement per transition and none while paused", async ({
+  page,
+}) => {
+  await openVerifiedRecorder(page);
+  await pause(page);
+  await page.evaluate(() => {
+    const region = document.querySelector("#state-announcement");
+    if (!region) throw new Error("live region missing");
+    const announcements: string[] = [];
+    Object.assign(window, { __matchflightAnnouncements: announcements });
+    new MutationObserver(() => announcements.push(region.textContent ?? "")).observe(
+      region,
+      { childList: true, characterData: true, subtree: true },
+    );
+  });
+
+  for (let index = 1; index < SCENES.length; index += 1) {
+    await page.locator("#next-control").click();
+    await expect(page.locator("#story-label")).toHaveText(SCENES[index]);
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            (window as Window & { __matchflightAnnouncements: string[] })
+              .__matchflightAnnouncements.length,
+        ),
+      )
+      .toBe(index);
+  }
+
+  const beforeWait = await page.evaluate(
+    () =>
+      (window as Window & { __matchflightAnnouncements: string[] })
+        .__matchflightAnnouncements.length,
+  );
+  await page.waitForTimeout(750);
+  expect(
+    await page.evaluate(
+      () =>
+        (window as Window & { __matchflightAnnouncements: string[] })
+          .__matchflightAnnouncements.length,
+    ),
+  ).toBe(beforeWait);
+});

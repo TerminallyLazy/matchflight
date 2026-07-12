@@ -1,0 +1,252 @@
+import { existsSync, readFileSync } from "node:fs";
+import { afterEach, describe, expect, it } from "vitest";
+import { startServer } from "../src/server.js";
+
+const closeCallbacks: Array<() => Promise<void>> = [];
+
+afterEach(async () => {
+  await Promise.all(closeCallbacks.splice(0).map((close) => close()));
+});
+
+describe("MatchFlight HTTP surface", () => {
+  it("serves a read-only report and health boundary", async () => {
+    const running = await startServer({
+      inputPath: new URL("../fixtures/correction-goal.ndjson", import.meta.url).pathname,
+      port: 0,
+      publicDir: new URL("../public", import.meta.url).pathname,
+    });
+    closeCallbacks.push(running.close);
+
+    const health = await fetch(`${running.url}/health`).then((response) => response.json());
+    const report = await fetch(`${running.url}/api/report`).then((response) => response.json());
+    const htmlResponse = await fetch(running.url);
+    const html = await htmlResponse.text();
+
+    expect(health).toMatchObject({ status: "ok", mode: "synthetic-replay", financialAuthority: false });
+    expect(report).toMatchObject({ inputCount: 6, counts: { retracted: 1 } });
+    expect(html).toContain("Portable state is not valid state.");
+    expect(htmlResponse.headers.get("content-security-policy")).toContain("img-src 'self' data:");
+  });
+
+  it("serves a deterministic prediction-resolution projection without financial authority", async () => {
+    const running = await startServer({
+      inputPath: new URL("../fixtures/correction-goal.ndjson", import.meta.url).pathname,
+      port: 0,
+      publicDir: new URL("../public", import.meta.url).pathname,
+    });
+    closeCallbacks.push(running.close);
+
+    const response = await fetch(`${running.url}/api/resolution-demo`);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      formatVersion: "prediction-resolution/v1",
+      market: {
+        fixtureId: 2_607_002,
+        participantId: 1_001,
+        question: "Was participant 1001 credited with a goal?",
+        displayQuestion: "Did Northstar XI score the recorded goal?",
+      },
+      resolution: {
+        status: "WITHDRAWN_AFTER_CORRECTION",
+        provisionalOutcome: "YES",
+        finalOutcome: null,
+      },
+      source: {
+        mode: "synthetic-fixture",
+      },
+      authority: {
+        scope: "data_use_only",
+        financialAuthority: false,
+        canTrade: false,
+        canSign: false,
+        canSettle: false,
+        canVerifySettlement: false,
+      },
+    });
+  });
+
+  it("presents the correction replay as an inspectable resolution-withdrawal journey", async () => {
+    const running = await startServer({
+      inputPath: new URL("../fixtures/correction-goal.ndjson", import.meta.url).pathname,
+      port: 0,
+      publicDir: new URL("../public", import.meta.url).pathname,
+    });
+    closeCallbacks.push(running.close);
+
+    const [html, app] = await Promise.all([
+      fetch(running.url).then((response) => response.text()),
+      fetch(`${running.url}/app.js`).then((response) => response.text()),
+    ]);
+
+    expect(html).toContain("Portable state is not valid state.");
+    expect(html).toContain('id="flight-recorder"');
+    expect(html).toContain("Synthetic TxLINE-shaped replay");
+    expect(html).toContain("No wagering.");
+    expect(app).toContain('from "./contract.js"');
+    expect(app).toContain("validateDemoSequence");
+    expect(app).toContain("DemoContractError");
+    expect(app).toContain('fetch("./health"');
+    expect(app).toContain('fetch("./demo-sequence.json"');
+  });
+
+  it("can fall back to a repository-relative static replay on GitHub Pages", async () => {
+    const running = await startServer({
+      inputPath: new URL("../fixtures/correction-goal.ndjson", import.meta.url).pathname,
+      port: 0,
+      publicDir: new URL("../public", import.meta.url).pathname,
+    });
+    closeCallbacks.push(running.close);
+
+    const [html, app] = await Promise.all([
+      fetch(running.url).then((response) => response.text()),
+      fetch(`${running.url}/app.js`).then((response) => response.text()),
+    ]);
+
+    expect(html).toContain('href="./styles.css"');
+    expect(html).toContain('src="./app.js"');
+    expect(html).toContain('rel="icon" href="data:image/svg+xml,');
+    expect(html).toContain('http-equiv="Content-Security-Policy"');
+    expect(html).toContain("connect-src 'self'");
+    expect(app).toContain('fetch("./demo-sequence.json"');
+    expect(app).toContain('fetch("./health"');
+    expect(app).toContain("state.reducedMotion");
+    expect(app).toContain('document.documentElement.dataset.motion = state.reducedMotion ? "reduced" : "full"');
+    expect(app).toContain('recorder.dataset.contractState = "verified"');
+    expect(app).toContain('recorder.dataset.contractState = "error"');
+    expect(app).toContain("failure.hidden = false");
+
+    const staticHealthUrl = new URL("../public/health", import.meta.url);
+    expect(existsSync(staticHealthUrl)).toBe(true);
+    if (existsSync(staticHealthUrl)) {
+      expect(JSON.parse(readFileSync(staticHealthUrl, "utf8"))).toMatchObject({
+        status: "ok",
+        mode: "static-replay",
+        financialAuthority: false,
+      });
+    }
+  });
+
+  it("offers keyboard-operable controls for pausing and replaying auto-updates", async () => {
+    const running = await startServer({
+      inputPath: new URL("../fixtures/correction-goal.ndjson", import.meta.url).pathname,
+      port: 0,
+      publicDir: new URL("../public", import.meta.url).pathname,
+    });
+    closeCallbacks.push(running.close);
+
+    const [html, app] = await Promise.all([
+      fetch(running.url).then((response) => response.text()),
+      fetch(`${running.url}/app.js`).then((response) => response.text()),
+    ]);
+
+    expect(html).toContain('id="pause-control"');
+    expect(html).toContain('id="replay-control"');
+    expect(html).toContain('aria-atomic="true"');
+    expect(html).not.toContain('id="timeline" class="timeline" aria-live');
+    expect(html).toContain('id="dependency-list" aria-label="Text evidence dependency trace"');
+    expect(app).toContain('getElementById("pause-control")');
+    expect(app).toContain('getElementById("previous-control")');
+    expect(app).toContain('getElementById("next-control")');
+    expect(app).toContain('getElementById("replay-control")');
+    expect(app).toContain('controls.pause.addEventListener("click"');
+    expect(app).toContain('controls.previous.addEventListener("click"');
+    expect(app).toContain('controls.next.addEventListener("click"');
+    expect(app).toContain('controls.replay.addEventListener("click"');
+    expect(app).toContain("clearTimeout(state.timer)");
+  });
+
+  it("registers an external output against observed source evidence", async () => {
+    const running = await startServer({
+      inputPath: new URL("../fixtures/normal-goal.ndjson", import.meta.url).pathname,
+      port: 0,
+      publicDir: new URL("../public", import.meta.url).pathname,
+      writeToken: "test-write-capability",
+    });
+    closeCallbacks.push(running.close);
+    const response = await fetch(`${running.url}/api/outputs`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer test-write-capability",
+      },
+      body: JSON.stringify({
+        outputId: "external.test-alert",
+        kind: "notification",
+        summary: "External agent emitted a test alert.",
+        createdAt: "2026-07-10T18:01:30.000Z",
+        dependencies: ["2607001:91:41"],
+        parentOutputIds: [],
+      }),
+    });
+
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({
+      outputId: "external.test-alert",
+      origin: "external-agent",
+      status: "active",
+    });
+
+    const poisoned = await fetch(`${running.url}/api/outputs`, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain" },
+      body: "{}",
+    });
+    expect(poisoned.status).toBe(403);
+
+    const crossOrigin = await fetch(`${running.url}/api/outputs`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer test-write-capability",
+        Origin: "https://attacker.example",
+      },
+      body: JSON.stringify({
+        outputId: "external.cross-origin",
+        kind: "notification",
+        summary: "Must be rejected.",
+        createdAt: "2026-07-10T18:01:31.000Z",
+        dependencies: ["2607001:91:41"],
+        parentOutputIds: [],
+      }),
+    });
+    expect(crossOrigin.status).toBe(403);
+  });
+
+  it("accepts only bounded replay arrays", async () => {
+    const running = await startServer({ port: 0, publicDir: new URL("../public", import.meta.url).pathname });
+    closeCallbacks.push(running.close);
+    const events = readFileSync(new URL("../fixtures/normal-goal.ndjson", import.meta.url), "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+
+    const response = await fetch(`${running.url}/api/replay`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(events),
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ inputCount: 2, financialAuthority: false });
+
+    const invalid = await fetch(`${running.url}/api/replay`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ event: "not-an-array" }),
+    });
+    expect(invalid.status).toBe(400);
+
+    const falselyLive = structuredClone(events);
+    falselyLive[0] = { ...falselyLive[0], source: "txline-live" };
+    const mislabeled = await fetch(`${running.url}/api/replay`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(falselyLive),
+    });
+    expect(mislabeled.status).toBe(400);
+    expect(await mislabeled.json()).toMatchObject({
+      error: "invalid_request",
+      message: "public replay accepts synthetic envelopes only",
+    });
+  });
+});

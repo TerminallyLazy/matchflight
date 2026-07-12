@@ -1,0 +1,20 @@
+{
+  "formatVersion": "market-snapshot/v1",
+  "provider": "polymarket",
+  "acquisition": "synthetic-fixture",
+  "marketId": "0x1111111111111111111111111111111111111111111111111111111111111111",
+  "observedAt": "2026-07-10T20:10:00.000Z",
+  "coverage": "point-in-time",
+  "semantic": {
+    "question": "Will Example FC win?",
+    "resolutionSource": "Synthetic official source.",
+    "lifecycleStatus": "open",
+    "resolutionStatus": "unknown",
+    "provisional": true,
+    "closesAt": "2026-07-10T22:00:00.000Z"
+  },
+  "volatile": {
+    "yes": "0.46",
+    "no": "0.54"
+  }
+}

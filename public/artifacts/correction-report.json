@@ -1,0 +1,230 @@
+{
+  "formatVersion": "matchflight-report/v1",
+  "ruleVersion": "matchflight-rules/1.0.0",
+  "scope": "data_use_only",
+  "financialAuthority": false,
+  "generatedAt": "2026-07-10T18:02:00.000Z",
+  "inputCount": 6,
+  "inputDigest": "2f1d7384abd59439910ae2c752413e04c6885915e4a330bd5de9173934c98b32",
+  "counts": {
+    "accepted": 2,
+    "quarantined": 0,
+    "retracted": 1,
+    "escalated": 0
+  },
+  "receipts": [
+    {
+      "receiptId": "0fe70795ec0fda1783351bf3757f6d376c8b8499b0e793a6039bbc0b9c3b4690",
+      "decision": "ACCEPT_AS_PROVISIONAL",
+      "scope": "data_use_only",
+      "financialAuthority": false,
+      "createdAt": "2026-07-10T18:00:00.000Z",
+      "ruleVersion": "matchflight-rules/1.0.0",
+      "source": "synthetic",
+      "sourceReference": {
+        "fixtureId": 2607002,
+        "connectionId": 92,
+        "seq": 100,
+        "eventId": 10,
+        "identity": "2607002:92:100"
+      },
+      "sourceSha256": "e8cba3208f8a03a5646f09934539d11b30a141621430c61daa1323c15bec2244",
+      "proofStatus": "shape-valid",
+      "proof": {
+        "status": "shape-valid",
+        "method": "synthetic-contract-fixture",
+        "network": "synthetic"
+      },
+      "reasonCodes": [
+        "SOURCE_ACCEPTED"
+      ],
+      "dependentOutputIds": [],
+      "retractedOutputIds": []
+    },
+    {
+      "receiptId": "b2ebc8770c184a2994e0daee721ffcaf4e4d55893d5b2fee073da8ab7b4f1c5f",
+      "decision": "ACCEPT_AS_PROVISIONAL",
+      "scope": "data_use_only",
+      "financialAuthority": false,
+      "createdAt": "2026-07-10T18:01:00.000Z",
+      "ruleVersion": "matchflight-rules/1.0.0",
+      "source": "synthetic",
+      "sourceReference": {
+        "fixtureId": 2607002,
+        "connectionId": 92,
+        "seq": 101,
+        "eventId": 11,
+        "identity": "2607002:92:101"
+      },
+      "sourceSha256": "11dbdc1c318fba24f1b0a30632c6a5363d2d0e27a95dba9d27a81c082708dcc0",
+      "proofStatus": "shape-valid",
+      "proof": {
+        "status": "shape-valid",
+        "method": "synthetic-proof-shape",
+        "network": "synthetic"
+      },
+      "reasonCodes": [
+        "SOURCE_ACCEPTED"
+      ],
+      "dependentOutputIds": [
+        "0dc08820e48fcd23b3c551068d2f487a06a2188d59876df9c21672a635a3b749"
+      ],
+      "retractedOutputIds": []
+    },
+    {
+      "receiptId": "62f8064d74e99f3c1310603c50ba7447b16e07f48a0df1c9ee80c11e1bdf57f1",
+      "decision": "RETRACT_DEPENDENTS",
+      "scope": "data_use_only",
+      "financialAuthority": false,
+      "createdAt": "2026-07-10T18:02:00.000Z",
+      "ruleVersion": "matchflight-rules/1.0.0",
+      "source": "synthetic",
+      "sourceReference": {
+        "fixtureId": 2607002,
+        "connectionId": 92,
+        "seq": 102,
+        "eventId": 12,
+        "identity": "2607002:92:102"
+      },
+      "sourceSha256": "a44a060e3c2fb83fc099868790d02937ad730c6f0b8b0415deaab7396749f81a",
+      "proofStatus": "shape-valid",
+      "proof": {
+        "status": "shape-valid",
+        "method": "synthetic-proof-shape",
+        "network": "synthetic"
+      },
+      "reasonCodes": [
+        "AMEND_TARGET_FOUND"
+      ],
+      "dependentOutputIds": [
+        "0dc08820e48fcd23b3c551068d2f487a06a2188d59876df9c21672a635a3b749",
+        "agent-a.goal-alert",
+        "agent-b.market-note",
+        "agent-c.rollup"
+      ],
+      "retractedOutputIds": [
+        "0dc08820e48fcd23b3c551068d2f487a06a2188d59876df9c21672a635a3b749",
+        "agent-a.goal-alert",
+        "agent-b.market-note",
+        "agent-c.rollup"
+      ],
+      "supersedesSourceIdentity": "2607002:92:101"
+    }
+  ],
+  "outputs": [
+    {
+      "outputId": "0dc08820e48fcd23b3c551068d2f487a06a2188d59876df9c21672a635a3b749",
+      "kind": "goal-observation",
+      "origin": "matchflight",
+      "status": "retracted",
+      "summary": "Goal observed for participant 1001 at minute 64.",
+      "createdAt": "2026-07-10T18:01:00.000Z",
+      "dependencies": [
+        "2607002:92:101"
+      ],
+      "parentOutputIds": [],
+      "retractedByReceiptId": "62f8064d74e99f3c1310603c50ba7447b16e07f48a0df1c9ee80c11e1bdf57f1"
+    },
+    {
+      "outputId": "67e46a86c7bec9fbec26e9b6e19755aeedcdc6055d173847e8f0cccc344a9f0a",
+      "kind": "retraction",
+      "origin": "matchflight",
+      "status": "active",
+      "summary": "Retract agent-a.goal-alert: source 2607002:92:101 was superseded by 2607002:92:102.",
+      "createdAt": "2026-07-10T18:02:00.000Z",
+      "dependencies": [
+        "2607002:92:101",
+        "2607002:92:102"
+      ],
+      "parentOutputIds": [
+        "agent-a.goal-alert"
+      ]
+    },
+    {
+      "outputId": "99a6174d282e32efa9cda42d08f48a74a183329c006e320b3135200d301b0b3b",
+      "kind": "retraction",
+      "origin": "matchflight",
+      "status": "active",
+      "summary": "Retract agent-c.rollup: source 2607002:92:101 was superseded by 2607002:92:102.",
+      "createdAt": "2026-07-10T18:02:00.000Z",
+      "dependencies": [
+        "2607002:92:101",
+        "2607002:92:102"
+      ],
+      "parentOutputIds": [
+        "agent-c.rollup"
+      ]
+    },
+    {
+      "outputId": "a58f76250e28f56df752f2c00881454fd38e4f288020ba47c68bc6a1ea36eec2",
+      "kind": "retraction",
+      "origin": "matchflight",
+      "status": "active",
+      "summary": "Retract agent-b.market-note: source 2607002:92:101 was superseded by 2607002:92:102.",
+      "createdAt": "2026-07-10T18:02:00.000Z",
+      "dependencies": [
+        "2607002:92:101",
+        "2607002:92:102"
+      ],
+      "parentOutputIds": [
+        "agent-b.market-note"
+      ]
+    },
+    {
+      "outputId": "agent-a.goal-alert",
+      "kind": "notification",
+      "origin": "external-agent",
+      "status": "retracted",
+      "summary": "Agent A published a goal alert to its subscribers.",
+      "createdAt": "2026-07-10T18:01:10.000Z",
+      "dependencies": [
+        "2607002:92:101"
+      ],
+      "parentOutputIds": [],
+      "retractedByReceiptId": "62f8064d74e99f3c1310603c50ba7447b16e07f48a0df1c9ee80c11e1bdf57f1"
+    },
+    {
+      "outputId": "agent-b.market-note",
+      "kind": "analysis",
+      "origin": "external-agent",
+      "status": "retracted",
+      "summary": "Agent B added the observed goal to a market-analysis note.",
+      "createdAt": "2026-07-10T18:01:20.000Z",
+      "dependencies": [
+        "2607002:92:101"
+      ],
+      "parentOutputIds": [],
+      "retractedByReceiptId": "62f8064d74e99f3c1310603c50ba7447b16e07f48a0df1c9ee80c11e1bdf57f1"
+    },
+    {
+      "outputId": "agent-c.rollup",
+      "kind": "digest",
+      "origin": "external-agent",
+      "status": "retracted",
+      "summary": "Agent C summarized the two downstream agent outputs.",
+      "createdAt": "2026-07-10T18:01:30.000Z",
+      "dependencies": [],
+      "parentOutputIds": [
+        "agent-a.goal-alert",
+        "agent-b.market-note"
+      ],
+      "retractedByReceiptId": "62f8064d74e99f3c1310603c50ba7447b16e07f48a0df1c9ee80c11e1bdf57f1"
+    },
+    {
+      "outputId": "f1ca9e499aac66459e1ad3b6dbc9d814fbd37842545b6d8fd6da448d3b32591f",
+      "kind": "retraction",
+      "origin": "matchflight",
+      "status": "active",
+      "summary": "Retract 0dc08820e48fcd23b3c551068d2f487a06a2188d59876df9c21672a635a3b749: source 2607002:92:101 was superseded by 2607002:92:102.",
+      "createdAt": "2026-07-10T18:02:00.000Z",
+      "dependencies": [
+        "2607002:92:101",
+        "2607002:92:102"
+      ],
+      "parentOutputIds": [
+        "0dc08820e48fcd23b3c551068d2f487a06a2188d59876df9c21672a635a3b749"
+      ]
+    }
+  ],
+  "reportFingerprint": "697d5437bc079a78ed5d9366d760ede25b75922ae40620764137e14cf5fd75f9"
+}

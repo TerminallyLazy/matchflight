@@ -315,6 +315,100 @@ describe.sequential("verifyPublicSurface", () => {
     );
   });
 
+  it.each([
+    "const request = new XMLHttpRequest();",
+    'const socket = new WebSocket("wss://provider.example/live");',
+    'const events = new EventSource("./events");',
+    'navigator.sendBeacon("./telemetry", "recorded");',
+    'globalThis["Web" + "Socket"]("wss://provider.example/live");',
+    'navigator["send" + "Beacon"]("./telemetry", "recorded");',
+    'import("./unreviewed-module.js");',
+    'const worker = new Worker("./worker.js");',
+    'const worker = new SharedWorker("./worker.js");',
+  ])("rejects a browser network capability outside reviewed fetches: %s", async (source) => {
+    const root = await createValidPublicTree();
+    await writeFile(join(root, "app.js"), `${source}\n`);
+
+    await expect(verifyPublicSurface(root)).rejects.toThrow(
+      /browser network capability/i,
+    );
+  });
+
+  it.each([
+    'element.src = "./pixel.png";',
+    'element["href"] = "https://provider.example/";',
+    'element.srcset = "./small.png 1x";',
+    'form.action = "./submit";',
+    'button.formAction = "./submit";',
+    'video.poster = "./poster.png";',
+    'object.data = "./payload";',
+    'element[resourceAttribute] = runtimeTarget;',
+    'Object.assign(element, { src: "./pixel.png" });',
+    'Reflect.set(element, "href", "./target");',
+    'Object.defineProperty(element, "src", { value: "./pixel.png" });',
+  ])("rejects a dynamic DOM resource property sink: %s", async (source) => {
+    const root = await createValidPublicTree();
+    await writeFile(join(root, "app.js"), `${source}\n`);
+
+    await expect(verifyPublicSurface(root)).rejects.toThrow(/DOM resource sink/i);
+  });
+
+  it.each([
+    'element.setAttribute("src", "./pixel.png");',
+    'element.setAttribute("href", "https://provider.example/");',
+    'element.setAttribute("srcset", "./small.png 1x");',
+    'element.setAttribute("action", "./submit");',
+    'element.setAttribute("formAction", "./submit");',
+    'element.setAttribute("poster", "./poster.png");',
+    'element.setAttributeNS(null, "data", "./payload");',
+  ])("rejects a dynamic DOM resource attribute sink: %s", async (source) => {
+    const root = await createValidPublicTree();
+    await writeFile(join(root, "app.js"), `${source}\n`);
+
+    await expect(verifyPublicSurface(root)).rejects.toThrow(/DOM resource sink/i);
+  });
+
+  it.each([
+    'document.createElement("script");',
+    'document.createElement("img");',
+    'document.createElement("iframe");',
+    'document.createElement("link");',
+    'document.createElement("source");',
+    'document.createElement("object");',
+    'document.createElement("form");',
+    'document["create" + "Element"]("script");',
+    "document.createElement(runtimeTag);",
+  ])("rejects dynamic creation of a resource-loading element: %s", async (source) => {
+    const root = await createValidPublicTree();
+    await writeFile(join(root, "app.js"), `${source}\n`);
+
+    await expect(verifyPublicSurface(root)).rejects.toThrow(
+      /resource-loading element/i,
+    );
+  });
+
+  it("allows inert DOM rendering and static anchor markup before byte integrity rejects rewrites", async () => {
+    const root = await createValidPublicTree();
+    await writeFile(
+      join(root, "app.js"),
+      [
+        'const item = document.createElement("li");',
+        'item.setAttribute("aria-current", "step");',
+        "item.textContent = fixture.href;",
+      ].join("\n"),
+    );
+    await writeFile(
+      join(root, "index.html"),
+      `${validIndex}<a href="https://docs.example/guide">Documentation</a>\n`,
+    );
+
+    const message = await rejectionMessage(root);
+    expect(message).toMatch(/reviewed byte hash/i);
+    expect(message).not.toMatch(
+      /browser network capability|DOM resource sink|resource-loading element/i,
+    );
+  });
+
   it("allows reviewed HTTP URLs semantically before byte integrity rejects rewrites", async () => {
     const root = await createValidPublicTree();
     const reviewedUrl = "https://docs.example/home/guide";

@@ -77,6 +77,29 @@ const HTML_AUTOMATIC_ATTRIBUTES = new Map([
   ["track", ["src"]],
   ["video", ["src", "poster"]],
 ]);
+const FORBIDDEN_BROWSER_NETWORK_CAPABILITIES = new Set([
+  "eventsource",
+  "sendbeacon",
+  "sharedworker",
+  "websocket",
+  "worker",
+  "xmlhttprequest",
+]);
+const DOM_RESOURCE_PROPERTIES = new Set([
+  "action",
+  "data",
+  "formaction",
+  "href",
+  "poster",
+  "src",
+  "srcset",
+]);
+const DYNAMIC_RESOURCE_ELEMENTS = new Set([
+  ...HTML_AUTOMATIC_ATTRIBUTES.keys(),
+  "form",
+  "image",
+  "use",
+]);
 
 function surfaceError(message, relativePath) {
   return new Error(`${message} in ${relativePath}`);
@@ -276,6 +299,197 @@ function assignmentAt(tokens, index) {
   return null;
 }
 
+function callArgumentRanges(tokens, openIndex) {
+  const ranges = [];
+  let start = openIndex + 1;
+  let parentheses = 1;
+  let brackets = 0;
+  let braces = 0;
+
+  for (let index = openIndex + 1; index < tokens.length; index += 1) {
+    const value = tokens[index]?.value;
+    if (value === "(") parentheses += 1;
+    else if (value === ")") parentheses -= 1;
+    else if (value === "[") brackets += 1;
+    else if (value === "]") brackets -= 1;
+    else if (value === "{") braces += 1;
+    else if (value === "}") braces -= 1;
+
+    if (parentheses === 0) {
+      ranges.push([start, index]);
+      return ranges;
+    }
+    if (
+      value === "," &&
+      parentheses === 1 &&
+      brackets === 0 &&
+      braces === 0
+    ) {
+      ranges.push([start, index]);
+      start = index + 1;
+    }
+  }
+  return null;
+}
+
+function staticCallArgument(tokens, openIndex, argumentIndex) {
+  const ranges = callArgumentRanges(tokens, openIndex);
+  const range = ranges?.[argumentIndex];
+  return range ? staticStringExpression(tokens, range[0], range[1]) : null;
+}
+
+function computedMemberBase(tokens, openIndex) {
+  const previous = tokens[openIndex - 1];
+  return (
+    (previous?.type === "identifier" &&
+      !["const", "let", "var"].includes(previous.value)) ||
+    previous?.value === ")" ||
+    previous?.value === "]"
+  );
+}
+
+function assertNoBrowserNetworkCapability(tokens, index, relativePath) {
+  const token = tokens[index];
+  if (token?.type === "identifier" && token.value === "import") {
+    if (tokens[index + 1]?.value === "(") {
+      throw surfaceError(
+        "public text contains a forbidden browser network capability",
+        relativePath,
+      );
+    }
+    return;
+  }
+
+  if (token?.value === "[") {
+    const expression = bracketExpression(tokens, index);
+    if (
+      expression?.value !== null &&
+      FORBIDDEN_BROWSER_NETWORK_CAPABILITIES.has(expression.value.toLowerCase())
+    ) {
+      throw surfaceError(
+        "public text contains a forbidden browser network capability",
+        relativePath,
+      );
+    }
+  }
+
+  const isIdentifier = token?.type === "identifier";
+  const isComputedProperty =
+    token?.type === "string" &&
+    token.static &&
+    tokens[index - 1]?.value === "[" &&
+    tokens[index + 1]?.value === "]";
+  if (
+    (isIdentifier || isComputedProperty) &&
+    FORBIDDEN_BROWSER_NETWORK_CAPABILITIES.has(token.value.toLowerCase())
+  ) {
+    throw surfaceError(
+      "public text contains a forbidden browser network capability",
+      relativePath,
+    );
+  }
+}
+
+function assertNoDomMutationMetaprogramming(tokens, index, relativePath) {
+  const method = tokens[index];
+  if (
+    method?.type !== "identifier" ||
+    tokens[index - 1]?.value !== "." ||
+    tokens[index + 1]?.value !== "("
+  ) {
+    return;
+  }
+  const base = tokens[index - 2];
+  const forbidden =
+    (base?.value === "Object" &&
+      ["assign", "defineProperties", "defineProperty"].includes(method.value)) ||
+    (base?.value === "Reflect" && ["defineProperty", "set"].includes(method.value));
+  if (forbidden) {
+    throw surfaceError("public text contains a forbidden DOM resource sink", relativePath);
+  }
+}
+
+function assertNoDomResourcePropertyAssignment(tokens, index, relativePath) {
+  const token = tokens[index];
+  if (
+    token?.type === "identifier" &&
+    DOM_RESOURCE_PROPERTIES.has(token.value.toLowerCase()) &&
+    [".", "?."].includes(tokens[index - 1]?.value) &&
+    assignmentAt(tokens, index + 1)
+  ) {
+    throw surfaceError("public text contains a forbidden DOM resource sink", relativePath);
+  }
+
+  if (token?.value !== "[") return;
+  const expression = bracketExpression(tokens, index);
+  if (!expression || !computedMemberBase(tokens, index)) return;
+  const assignment = assignmentAt(tokens, expression.closeIndex + 1);
+  if (
+    assignment &&
+    (expression.value === null ||
+      DOM_RESOURCE_PROPERTIES.has(expression.value.toLowerCase()))
+  ) {
+    throw surfaceError("public text contains a forbidden DOM resource sink", relativePath);
+  }
+}
+
+function assertNoDomResourceAttributeCall(tokens, index, relativePath) {
+  const method = tokens[index];
+  if (
+    method?.type !== "identifier" ||
+    !["setattribute", "setattributens"].includes(method.value.toLowerCase()) ||
+    ![".", "?."].includes(tokens[index - 1]?.value) ||
+    tokens[index + 1]?.value !== "("
+  ) {
+    return;
+  }
+  const attributeIndex = method.value.toLowerCase() === "setattributens" ? 1 : 0;
+  const attribute = staticCallArgument(tokens, index + 1, attributeIndex);
+  if (attribute !== null && DOM_RESOURCE_PROPERTIES.has(attribute.toLowerCase())) {
+    throw surfaceError("public text contains a forbidden DOM resource sink", relativePath);
+  }
+}
+
+function assertNoDynamicResourceElement(tokens, index, relativePath) {
+  const method = tokens[index];
+  if (method?.value === "[") {
+    const expression = bracketExpression(tokens, index);
+    if (
+      expression?.value?.toLowerCase() === "createelement" &&
+      tokens[expression.closeIndex + 1]?.value === "("
+    ) {
+      const name = staticCallArgument(tokens, expression.closeIndex + 1, 0);
+      if (name === null || DYNAMIC_RESOURCE_ELEMENTS.has(name.toLowerCase())) {
+        throw surfaceError(
+          "public text contains dynamic creation of a resource-loading element",
+          relativePath,
+        );
+      }
+    }
+    return;
+  }
+  if (
+    method?.type !== "identifier" ||
+    !["createelement", "createelementns"].includes(method.value.toLowerCase()) ||
+    tokens[index + 1]?.value !== "("
+  ) {
+    return;
+  }
+  const nameIndex = method.value.toLowerCase() === "createelementns" ? 1 : 0;
+  const name = staticCallArgument(tokens, index + 1, nameIndex);
+  const unverifiableHtmlName =
+    method.value.toLowerCase() === "createelement" && name === null;
+  if (
+    unverifiableHtmlName ||
+    (name !== null && DYNAMIC_RESOURCE_ELEMENTS.has(name.toLowerCase()))
+  ) {
+    throw surfaceError(
+      "public text contains dynamic creation of a resource-loading element",
+      relativePath,
+    );
+  }
+}
+
 function methodCheck(tokens, index) {
   const token = tokens[index];
   const tokenIsMethod =
@@ -368,6 +582,12 @@ function scanJavaScript(text, relativePath) {
   const tokens = tokenizeSource(text, { lineComments: true });
 
   for (let index = 0; index < tokens.length; index += 1) {
+    assertNoBrowserNetworkCapability(tokens, index, relativePath);
+    assertNoDomResourcePropertyAssignment(tokens, index, relativePath);
+    assertNoDomResourceAttributeCall(tokens, index, relativePath);
+    assertNoDomMutationMetaprogramming(tokens, index, relativePath);
+    assertNoDynamicResourceElement(tokens, index, relativePath);
+
     if (
       tokens[index]?.type === "identifier" &&
       tokens[index]?.value.toLowerCase() === "fetch"

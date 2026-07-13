@@ -440,6 +440,7 @@ test("checksum tamper fails closed without presenting an active phase", async ({
   ).toBe("rgb(255, 77, 87)");
   await expect(page.locator("#flight-recorder")).toBeHidden();
   await expect(page.locator(".receipt-inspector")).toBeHidden();
+  await expect(page.locator(".service-handoff")).toBeHidden();
   await expect(page.locator(".second-invariant")).toBeHidden();
   await expect(page.locator("#phase-rail .is-active")).toHaveCount(0);
   await expect(failure.getByRole("link", { name: "Inspect the raw contract" })).toHaveAttribute(
@@ -468,6 +469,7 @@ test("financial authority tamper fails with the exact boundary category", async 
   await expect(page.locator("#failure-category")).toHaveText(
     "AUTHORITY_BOUNDARY_INVALID",
   );
+  await expect(page.locator(".service-handoff")).toBeHidden();
   await expect(page.locator("#phase-rail .is-active")).toHaveCount(0);
 });
 

@@ -30,5 +30,16 @@
     "officialResult": false,
     "liveTxlineVerified": false,
     "checksumAuthenticatesSource": false
+  },
+  "serviceRequest": {
+    "serviceId": "48-hour-agent-payment-failure-reproduction-sprint",
+    "catalog": "https://terminallylazy.github.io/sentinel-recovery-support/services.json",
+    "contract": "https://terminallylazy.github.io/sentinel-recovery-support/service-request.json",
+    "requestOnly": true,
+    "asynchronous": true,
+    "meetingRequired": false,
+    "movesFunds": false,
+    "authorizesPayment": false,
+    "completeHumanApprovedSowRequiredBeforePayment": true
   }
 }

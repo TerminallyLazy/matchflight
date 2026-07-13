@@ -51,6 +51,17 @@ const expectedManifest = {
     liveTxlineVerified: false,
     checksumAuthenticatesSource: false,
   },
+  serviceRequest: {
+    serviceId: "48-hour-agent-payment-failure-reproduction-sprint",
+    catalog: "https://terminallylazy.github.io/sentinel-recovery-support/services.json",
+    contract: "https://terminallylazy.github.io/sentinel-recovery-support/service-request.json",
+    requestOnly: true,
+    asynchronous: true,
+    meetingRequired: false,
+    movesFunds: false,
+    authorizesPayment: false,
+    completeHumanApprovedSowRequiredBeforePayment: true,
+  },
 } as const;
 
 const expectedLlms = `# Sentinel MatchFlight
@@ -71,6 +82,14 @@ npm run matchflight -- verify --report artifacts/correction-report.json
 - Synthetic fixture: ./fixtures/correction-goal.ndjson
 - Derived report: ./artifacts/correction-report.json
 - Correction receipt: ./artifacts/correction-receipt.json
+
+## Optional asynchronous service handoff
+
+- Service ID: 48-hour-agent-payment-failure-reproduction-sprint
+- Catalog: https://terminallylazy.github.io/sentinel-recovery-support/services.json
+- Request contract: https://terminallylazy.github.io/sentinel-recovery-support/service-request.json
+
+A request moves no funds and authorizes no payment. The fixed-scope sprint is asynchronous, requires no meeting, and requires a separately human-approved SOW and invoice before work or payment.
 
 ## Boundary
 

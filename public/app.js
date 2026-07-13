@@ -37,7 +37,7 @@ const runtimeStatus = runtimeMode.closest(".runtime");
 if (runtimeStatus === null) throw new Error("Runtime status element is missing");
 const supportingSections = [
   ...document.querySelectorAll(
-    ".receipt-inspector, .authority-strip, .second-invariant",
+    ".receipt-inspector, .authority-strip, .service-handoff, .second-invariant",
   ),
 ];
 

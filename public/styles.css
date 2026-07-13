@@ -797,6 +797,7 @@ html[data-motion="full"] [data-presentation-state="retraction-wave"] .graph-edge
 }
 
 .receipt-inspector,
+.service-handoff,
 .second-invariant,
 .failure-state {
   border-top: 1px solid var(--line);
@@ -807,6 +808,7 @@ html[data-motion="full"] [data-presentation-state="retraction-wave"] .graph-edge
 }
 
 .receipt-inspector h2,
+.service-handoff h2,
 .second-invariant h2,
 .failure-state h2 {
   font-size: clamp(1.55rem, 3vw, 2.6rem);
@@ -815,12 +817,14 @@ html[data-motion="full"] [data-presentation-state="retraction-wave"] .graph-edge
 }
 
 .receipt-inspector > .eyebrow,
+.service-handoff > .eyebrow,
 .second-invariant > .eyebrow,
 .failure-state > .eyebrow {
   grid-column: 1;
 }
 
 .receipt-inspector > h2,
+.service-handoff > h2,
 .second-invariant > h2,
 .failure-state > h2 {
   grid-column: 2;
@@ -885,8 +889,62 @@ html[data-motion="full"] [data-presentation-state="retraction-wave"] .graph-edge
   display: flex;
   flex-wrap: wrap;
   gap: 8px 18px;
-  margin: 10px 0 46px;
+  margin: 10px 0 18px;
   padding: 16px 18px;
+}
+
+.service-handoff {
+  background: var(--graphite-900);
+  border: 1px solid var(--line);
+  border-left: 5px solid var(--safety);
+  margin: 0 0 46px;
+  padding: 30px 28px;
+}
+
+.service-handoff > p:not(.eyebrow),
+.handoff-actions {
+  grid-column: 2;
+}
+
+.service-handoff > p:not(.eyebrow) {
+  color: var(--muted);
+  margin: 0;
+}
+
+.service-handoff > p strong {
+  color: var(--text);
+}
+
+.handoff-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+}
+
+.handoff-actions a {
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 0.68rem;
+  text-transform: uppercase;
+}
+
+.handoff-actions .handoff-primary {
+  background: var(--safety);
+  color: var(--graphite-950);
+  padding: 11px 14px;
+  text-decoration: none;
+}
+
+.handoff-actions .handoff-primary:hover {
+  background: var(--text);
+  color: var(--graphite-950);
+}
+
+.service-handoff .handoff-boundary {
+  border-top: 1px solid var(--line);
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 0.64rem;
+  padding-top: 14px;
 }
 
 .authority-strip strong {
@@ -1087,6 +1145,7 @@ footer p {
   }
 
   .receipt-inspector,
+  .service-handoff,
   .second-invariant,
   .failure-state {
     gap: 12px;
@@ -1095,14 +1154,18 @@ footer p {
   }
 
   .receipt-inspector > .eyebrow,
+  .service-handoff > .eyebrow,
   .second-invariant > .eyebrow,
   .failure-state > .eyebrow,
   .receipt-inspector > h2,
+  .service-handoff > h2,
   .second-invariant > h2,
   .failure-state > h2,
   #sequence-checksum,
   .receipt-inspector details,
   .receipt-inspector nav,
+  .service-handoff > p:not(.eyebrow),
+  .service-handoff .handoff-actions,
   .second-invariant > p:not(.eyebrow),
   .second-invariant > a,
   .failure-state > p:not(.eyebrow),

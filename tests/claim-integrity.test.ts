@@ -15,6 +15,7 @@ const manifestText = readFileSync(
 const manifest = JSON.parse(manifestText) as {
   authority: Record<string, unknown>;
   claims: Record<string, unknown>;
+  serviceRequest: Record<string, unknown>;
 };
 
 const readmeText = readFileSync(join(repositoryRoot, "README.md"), "utf8");
@@ -120,6 +121,7 @@ describe("MatchFlight semantic flight recorder", () => {
       '<section id="flight-recorder" class="flight-recorder"',
       '<section class="receipt-inspector" aria-labelledby="receipt-title">',
       '<aside class="authority-strip" aria-label="Authority boundary">',
+      '<section class="service-handoff" aria-labelledby="service-handoff-title">',
       '<section class="second-invariant" aria-labelledby="second-invariant-title">',
       '<section id="evidence-failure" class="failure-state"',
       '</main>',
@@ -247,6 +249,32 @@ describe("MatchFlight semantic flight recorder", () => {
     );
     expect(secondInvariant.match(/<a\b/g)).toHaveLength(1);
     expect(secondInvariant).not.toMatch(/#services|\bRegistry\b|\bpaid\b|\bservices?\b/i);
+  });
+
+  it("publishes one request-only asynchronous service handoff", () => {
+    const handoff = sectionWithClass("service-handoff");
+    expect(handoff).toContain("$1,500 fixed scope.");
+    expect(handoff).toContain("Eight deterministic negative-path cases");
+    expect(handoff).toContain("within a 48-hour target");
+    expect(handoff).toContain("no meeting, credentials, wallet connection, signing, or settlement action");
+    expect(handoff).toContain("A request moves no funds and authorizes no payment.");
+    expect(handoff).toContain("separately human-approved SOW and invoice");
+    expect(handoff).toContain(
+      'href="https://terminallylazy.github.io/sentinel-recovery-support/#services"',
+    );
+    expect(handoff).toContain(
+      'href="https://terminallylazy.github.io/sentinel-recovery-support/service-request.json"',
+    );
+    expect(manifest.serviceRequest).toMatchObject({
+      serviceId: "48-hour-agent-payment-failure-reproduction-sprint",
+      requestOnly: true,
+      asynchronous: true,
+      meetingRequired: false,
+      movesFunds: false,
+      authorizesPayment: false,
+      completeHumanApprovedSowRequiredBeforePayment: true,
+    });
+    expect(llmsText).toContain("## Optional asynchronous service handoff");
   });
 
   it("keeps self-only policy and repository-local assets", () => {

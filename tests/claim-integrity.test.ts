@@ -260,7 +260,7 @@ describe("MatchFlight semantic flight recorder", () => {
     expect(handoff).toContain("A request moves no funds and authorizes no payment.");
     expect(handoff).toContain("separately human-approved SOW and invoice");
     expect(handoff).toContain(
-      'href="https://terminallylazy.github.io/sentinel-recovery-support/#services"',
+      'href="https://terminallylazy.github.io/sentinel-recovery-support/#48-hour-agent-payment-failure-reproduction-sprint"',
     );
     expect(handoff).toContain(
       'href="https://terminallylazy.github.io/sentinel-recovery-support/service-request.json"',

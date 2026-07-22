@@ -374,9 +374,12 @@ describe("EvidenceOps HTTP transport", () => {
       response.json(),
     );
 
-    expect(health.evidenceOps).toMatchObject({
+    expect(health.evidenceOps).toEqual({
       configured: true,
       liveCallVerified: false,
+      provider: "google-vertex-ai",
+      mode: "vertex-ai",
+      model: "gemini-2.5-flash",
       fixtureAvailable: true,
       deployment: {
         revision: "matchflight-evidenceops-00007-abc",

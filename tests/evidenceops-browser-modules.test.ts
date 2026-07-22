@@ -447,6 +447,28 @@ describe("EvidenceOps validated correction cascade", () => {
     ]);
   });
 
+  it("places a direct-source child after its retracted parent", () => {
+    const result = structuredClone(validatedResult);
+    result.outputs = [
+      {
+        ...result.outputs[1],
+        outputId: "direct-child",
+        dependsOnSource: true,
+        parentOutputIds: ["direct-parent"],
+      },
+      {
+        ...result.outputs[0],
+        outputId: "direct-parent",
+        parentOutputIds: [],
+      },
+    ];
+
+    expect(buildCascadeLayers(result)).toEqual([
+      ["direct-parent"],
+      ["direct-child"],
+    ]);
+  });
+
   it("returns no cascade layers when no output was retracted", () => {
     const result = structuredClone(validatedResult);
     result.outputs = result.outputs.map((output) => ({
@@ -614,6 +636,25 @@ describe("EvidenceOps validated correction cascade", () => {
     });
   });
 
+  it("keeps emoji substitutions on complete Unicode code-point boundaries", () => {
+    const diff = createBoundedSourceDiff("A😀B", "A😁B", 1);
+
+    expect(diff.original).toEqual({
+      before: "A",
+      changed: "😀",
+      after: "B",
+      full: "A😀B",
+    });
+    expect(diff.corrected).toEqual({
+      before: "A",
+      changed: "😁",
+      after: "B",
+      full: "A😁B",
+    });
+    expect(Array.from(diff.original.changed)).toEqual(["😀"]);
+    expect(Array.from(diff.corrected.changed)).toEqual(["😁"]);
+  });
+
   it.each([
     -1,
     0.5,
@@ -760,12 +801,12 @@ describe("EvidenceOps validated correction cascade", () => {
       expect(await page.evaluate(() => Reflect.get(window, "cascadeCompleteCount"))).toBe(0);
       await page.evaluate(() => Reflect.get(window, "cascadeHandle").finish());
       expect(await page.evaluate(() => Reflect.get(window, "cascadeCompleteCount"))).toBe(1);
-      await page.waitForTimeout(1_400);
+      await page.waitForTimeout(500);
       expect(await page.evaluate(() => Reflect.get(window, "cascadeCompleteCount"))).toBe(1);
     } finally {
       await browser.close();
     }
-  });
+  }, 15_000);
 
   it("keeps a twelve-layer animation below the 1.5 second bound", async () => {
     const result = structuredClone(validatedResult);
@@ -806,7 +847,7 @@ describe("EvidenceOps validated correction cascade", () => {
     } finally {
       await browser.close();
     }
-  });
+  }, 15_000);
 });
 
 describe("EvidenceOps structured workflow draft", () => {

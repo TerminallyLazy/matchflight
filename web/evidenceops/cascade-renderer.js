@@ -102,21 +102,19 @@ export function buildCascadeLayers(result) {
 
   const layers = [];
   const placed = new Set();
-  const direct = retracted.filter(({ dependsOnSource }) => dependsOnSource);
-  if (direct.length > 0) {
-    layers.push(direct.map(({ outputId }) => outputId));
-    direct.forEach(({ outputId }) => placed.add(outputId));
-  }
-
-  let remaining = retracted.filter(({ outputId }) => !placed.has(outputId));
+  const sourceReachable = new Set();
+  let remaining = [...retracted];
   while (remaining.length > 0) {
     const nextLayer = remaining.filter((output) => {
       const relevantParents = output.parentOutputIds.filter(
         (parentId) => outputById.get(parentId).status === "retracted",
       );
       return (
-        relevantParents.length > 0 &&
-        relevantParents.every((parentId) => placed.has(parentId))
+        relevantParents.every((parentId) => placed.has(parentId)) &&
+        (
+          output.dependsOnSource ||
+          relevantParents.some((parentId) => sourceReachable.has(parentId))
+        )
       );
     });
 
@@ -125,7 +123,10 @@ export function buildCascadeLayers(result) {
     }
 
     layers.push(nextLayer.map(({ outputId }) => outputId));
-    nextLayer.forEach(({ outputId }) => placed.add(outputId));
+    nextLayer.forEach(({ outputId }) => {
+      placed.add(outputId);
+      sourceReachable.add(outputId);
+    });
     remaining = remaining.filter(({ outputId }) => !placed.has(outputId));
   }
 
@@ -146,11 +147,13 @@ export function createBoundedSourceDiff(original, corrected, contextLength = 80)
     );
   }
 
-  const shorterLength = Math.min(original.length, corrected.length);
+  const originalPoints = Array.from(original);
+  const correctedPoints = Array.from(corrected);
+  const shorterLength = Math.min(originalPoints.length, correctedPoints.length);
   let prefixLength = 0;
   while (
     prefixLength < shorterLength &&
-    original[prefixLength] === corrected[prefixLength]
+    originalPoints[prefixLength] === correctedPoints[prefixLength]
   ) {
     prefixLength += 1;
   }
@@ -159,28 +162,28 @@ export function createBoundedSourceDiff(original, corrected, contextLength = 80)
   let suffixLength = 0;
   while (
     suffixLength < maximumSuffixLength &&
-    original[original.length - suffixLength - 1] ===
-      corrected[corrected.length - suffixLength - 1]
+    originalPoints[originalPoints.length - suffixLength - 1] ===
+      correctedPoints[correctedPoints.length - suffixLength - 1]
   ) {
     suffixLength += 1;
   }
 
-  function side(value) {
-    const changeEnd = value.length - suffixLength;
+  function side(value, points) {
+    const changeEnd = points.length - suffixLength;
     return {
-      before: value.slice(
+      before: points.slice(
         Math.max(0, prefixLength - contextLength),
         prefixLength,
-      ),
-      changed: value.slice(prefixLength, changeEnd),
-      after: value.slice(changeEnd, changeEnd + contextLength),
+      ).join(""),
+      changed: points.slice(prefixLength, changeEnd).join(""),
+      after: points.slice(changeEnd, changeEnd + contextLength).join(""),
       full: value,
     };
   }
 
   return {
-    original: side(original),
-    corrected: side(corrected),
+    original: side(original, originalPoints),
+    corrected: side(corrected, correctedPoints),
   };
 }
 

@@ -114,9 +114,11 @@ async function main(): Promise<void> {
       ...(process.env.MATCHFLIGHT_EVIDENCEOPS_TOKEN
         ? { evidenceOpsAccessToken: process.env.MATCHFLIGHT_EVIDENCEOPS_TOKEN }
         : {}),
-      ...(!fixtureMode && enableFixtureEndpoint
-        ? { fixtureEvidenceMapper: new FixtureEvidenceMapper() }
-        : {}),
+      ...(fixtureMode
+        ? { fixtureEvidenceMapper: evidenceMapper }
+        : enableFixtureEndpoint
+          ? { fixtureEvidenceMapper: new FixtureEvidenceMapper() }
+          : {}),
       ...(!fixtureMode
         ? {
             evidenceOpsDeployment: {

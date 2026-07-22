@@ -6,7 +6,8 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { createServer } from "node:net";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -27,6 +28,35 @@ interface CliResult {
   status: number | null;
   stdout: string;
   stderr: string;
+}
+
+async function allocateLoopbackPort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolvePromise, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolvePromise);
+  });
+  const address = server.address();
+  if (!address || typeof address === "string") {
+    throw new Error("Could not allocate a loopback port");
+  }
+  await new Promise<void>((resolvePromise, reject) => {
+    server.close((error) => (error ? reject(error) : resolvePromise()));
+  });
+  return address.port;
+}
+
+async function fetchWhenReady(url: string): Promise<Response> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    try {
+      return await fetch(url);
+    } catch (error) {
+      lastError = error;
+      await new Promise((resolvePromise) => setTimeout(resolvePromise, 50));
+    }
+  }
+  throw lastError;
 }
 
 describe("MatchFlight CLI", () => {
@@ -197,4 +227,75 @@ describe("MatchFlight CLI", () => {
     expect(usageResult.stderr).toContain("matchflight verify --report");
     expect(usageResult.stderr).toContain("matchflight verify-demo --sequence");
   });
+
+  it("exposes the explicit fixture endpoint in local fixture mode", async () => {
+    const port = await allocateLoopbackPort();
+    const child = spawn(
+      process.execPath,
+      [
+        "--import",
+        "tsx",
+        cliPath,
+        "serve-evidenceops",
+        "--fixture",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        String(port),
+      ],
+      {
+        cwd: temporaryDirectory,
+        env: {
+          ...process.env,
+          MATCHFLIGHT_ENABLE_EVIDENCEOPS_FIXTURE: "false",
+          MATCHFLIGHT_EVIDENCEOPS_TOKEN: "",
+        },
+      },
+    );
+    const exited = new Promise<void>((resolvePromise) => {
+      child.once("exit", () => resolvePromise());
+    });
+
+    try {
+      const baseUrl = `http://127.0.0.1:${port}`;
+      const healthResponse = await fetchWhenReady(`${baseUrl}/health`);
+      expect(healthResponse.status).toBe(200);
+      const health = await healthResponse.json();
+      expect(health.evidenceOps).toEqual({
+        configured: true,
+        liveCallVerified: false,
+        provider: "local-fixture",
+        mode: "fixture",
+        model: "deterministic-sample-v1",
+        fixtureAvailable: true,
+      });
+
+      const fixtureResponse = await fetch(`${baseUrl}/api/evidenceops/fixture`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          formatVersion: "evidenceops-request/v1",
+          workflowName: "Customer renewal quote",
+          sourceKey: "pricing-policy",
+          originalSource: "Annual plan: $1,200. Renewal discount: 15%.",
+          correctedSource: "Annual plan: $1,200. Renewal discount: 10%.",
+          downstreamOutputs: [
+            {
+              outputId: "renewal-email",
+              kind: "customer-message",
+              summary: "Quoted 15% discount",
+            },
+          ],
+        }),
+      });
+      expect(fixtureResponse.status).toBe(200);
+      expect(await fixtureResponse.json()).toMatchObject({
+        formatVersion: "evidenceops-result/v1",
+        mapper: { mode: "fixture" },
+      });
+    } finally {
+      if (child.exitCode === null) child.kill("SIGTERM");
+      await exited;
+    }
+  }, 15_000);
 });

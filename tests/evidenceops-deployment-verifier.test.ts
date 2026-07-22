@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { verifyEvidenceOpsDeployment } from "../scripts/verify-evidenceops-deployment.mjs";
 
@@ -9,6 +10,8 @@ const originalSource = "Annual plan: $1,200. Renewal discount: 15%.";
 const correctedSource = "Annual plan: $1,200. Renewal discount: 10%.";
 const expectedOutputIds = ["renewal-email", "account-note", "forecast-rollup"];
 const digest = (character: string) => character.repeat(64);
+const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
+const proofId = (value: string) => `sha256:${sha256(value)}`;
 
 const sampleRequest = {
   formatVersion: "evidenceops-request/v1",
@@ -72,13 +75,13 @@ const result = {
   revisions: {
     original: {
       revision: 1,
-      sourceIdentity: "pricing-policy:1",
-      semanticDigest: digest("a"),
+      sourceIdentity: `evidence:pricing-policy:revision:1:${sha256(originalSource)}`,
+      semanticDigest: sha256(originalSource),
     },
     corrected: {
       revision: 2,
-      sourceIdentity: "pricing-policy:2",
-      semanticDigest: digest("b"),
+      sourceIdentity: `evidence:pricing-policy:revision:2:${sha256(correctedSource)}`,
+      semanticDigest: sha256(correctedSource),
     },
   },
   outputs: sampleRequest.downstreamOutputs.map((output, index) => ({
@@ -96,8 +99,8 @@ const result = {
     receiptId: digest("c"),
     decision: "RETRACT_DEPENDENTS",
     reasonCodes: ["SOURCE_SEMANTIC_SUPERSEDED"],
-    sourceIdentity: "pricing-policy:2",
-    supersedesSourceIdentity: "pricing-policy:1",
+    sourceIdentity: `evidence:pricing-policy:revision:2:${sha256(correctedSource)}`,
+    supersedesSourceIdentity: `evidence:pricing-policy:revision:1:${sha256(originalSource)}`,
     retractedOutputIds: expectedOutputIds,
     scope: "data_use_only",
     financialAuthority: false,
@@ -140,6 +143,9 @@ type FakeOptions = {
   runBody?: unknown;
   runStatus?: number;
   runContentType?: string;
+  runContentLength?: number;
+  redirectHealth?: boolean;
+  redirectRun?: boolean;
 };
 
 type CapturedRequest = {
@@ -180,7 +186,18 @@ async function startFakeService(options: FakeOptions = {}) {
       body,
     });
 
-    if (request.url === "/health") {
+    if (request.url === "/health" && options.redirectHealth) {
+      response.writeHead(302, { Location: "/redirected-health" });
+      response.end();
+      return;
+    }
+    if (request.url === "/api/evidenceops" && options.redirectRun) {
+      response.writeHead(307, { Location: "/redirected-run" });
+      response.end();
+      return;
+    }
+
+    if (request.url === "/health" || request.url === "/redirected-health") {
       const contentType = options.healthContentType ?? "application/json";
       response.writeHead(options.healthStatus ?? 200, { "Content-Type": contentType });
       response.end(serializeBody(options.healthBody ?? health, contentType));
@@ -188,7 +205,12 @@ async function startFakeService(options: FakeOptions = {}) {
     }
 
     const contentType = options.runContentType ?? "application/x-ndjson";
-    response.writeHead(options.runStatus ?? 200, { "Content-Type": contentType });
+    response.writeHead(options.runStatus ?? 200, {
+      "Content-Type": contentType,
+      ...(options.runContentLength === undefined
+        ? {}
+        : { "Content-Length": String(options.runContentLength) }),
+    });
     response.end(serializeBody(options.runBody ?? validEvents(), contentType));
   });
 
@@ -203,6 +225,56 @@ async function startFakeService(options: FakeOptions = {}) {
     }),
   );
   return { baseUrl: `http://127.0.0.1:${address.port}`, requests };
+}
+
+async function startOversizedStreamingService() {
+  const totalBytes = 4 * 1024 * 1024;
+  const chunk = Buffer.alloc(64 * 1024, "x");
+  let bytesWritten = 0;
+  let resolveClosed!: () => void;
+  const closed = new Promise<void>((resolve) => {
+    resolveClosed = resolve;
+  });
+  const server = createServer((request, response) => {
+    if (request.url === "/health") {
+      response.writeHead(200, { "Content-Type": "application/json" });
+      response.end(JSON.stringify(health));
+      return;
+    }
+    response.writeHead(200, { "Content-Type": "application/x-ndjson" });
+    const timer = setInterval(() => {
+      if (response.destroyed) {
+        clearInterval(timer);
+        return;
+      }
+      bytesWritten += chunk.byteLength;
+      response.write(chunk);
+      if (bytesWritten >= totalBytes) {
+        clearInterval(timer);
+        response.end();
+      }
+    }, 1);
+    response.once("close", () => {
+      clearInterval(timer);
+      resolveClosed();
+    });
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const address = server.address() as AddressInfo;
+  closeCallbacks.push(
+    () => new Promise<void>((resolve, reject) => {
+      server.close((error) => error ? reject(error) : resolve());
+    }),
+  );
+  return {
+    baseUrl: `http://127.0.0.1:${address.port}`,
+    closed,
+    totalBytes,
+    bytesWritten: () => bytesWritten,
+  };
 }
 
 async function expectRejected(
@@ -238,9 +310,9 @@ describe("EvidenceOps deployment verifier", () => {
         deploymentRevision: "matchflight-evidenceops-00007-abc",
       },
       run: {
-        operationId,
-        runId: "evidenceops-run-live-1",
-        receiptId: digest("c"),
+        operationId: proofId(operationId),
+        runId: proofId("evidenceops-run-live-1"),
+        receiptId: proofId(digest("c")),
         mapperProvider: "google-vertex-ai",
         mapperMode: "vertex-ai",
         mapperModel: "gemini-2.5-flash",
@@ -303,6 +375,58 @@ describe("EvidenceOps deployment verifier", () => {
       mapper: { ...result.mapper, model: "gemini-wrong-model" },
     });
     await expectRejected({ runBody: events }, /mapper|health|model|mismatch/i);
+  });
+
+  it("rejects a disconnected topology even when all three IDs are listed as retracted", async () => {
+    const events = structuredClone(validEvents());
+    events[2] = envelope(3, { type: "graph.validated", outputCount: 3, edgeCount: 0 });
+    const completed = events[4]!.result as typeof result;
+    completed.outputs = completed.outputs.map((output) => ({
+      ...output,
+      dependsOnSource: false,
+      parentOutputIds: [],
+    }));
+    await expectRejected({ runBody: events }, /topology|reachable|edge|retract/i);
+  });
+
+  it("rejects a graph milestone edge count that does not match the returned topology", async () => {
+    const events = structuredClone(validEvents());
+    events[2] = envelope(3, { type: "graph.validated", outputCount: 3, edgeCount: 4 });
+    await expectRejected({ runBody: events }, /topology|edge|count/i);
+  });
+
+  it.each([
+    ["identical revision identity and digest", (completed: typeof result) => {
+      completed.revisions.corrected = { ...completed.revisions.original, revision: 2 };
+      completed.receipt.sourceIdentity = completed.revisions.corrected.sourceIdentity;
+    }],
+    ["unordered revisions", (completed: typeof result) => {
+      completed.revisions.corrected.revision = 1;
+    }],
+    ["unrelated superseded identity", (completed: typeof result) => {
+      completed.receipt.supersedesSourceIdentity = "evidence:unrelated:revision:1:deadbeef";
+    }],
+    ["missing superseded identity", (completed: typeof result) => {
+      delete (completed.receipt as Partial<typeof result.receipt>).supersedesSourceIdentity;
+    }],
+    ["receipt source identity mismatch", (completed: typeof result) => {
+      completed.receipt.sourceIdentity = completed.revisions.original.sourceIdentity;
+    }],
+  ])("rejects %s", async (_name, mutate) => {
+    const events = structuredClone(validEvents());
+    mutate(events[4]!.result as typeof result);
+    await expectRejected({ runBody: events }, /revision|digest|identity|supersed|receipt/i);
+  });
+
+  it.each([
+    ["health redirect", { redirectHealth: true }],
+    ["307 run redirect", { redirectRun: true }],
+  ])("rejects a real HTTP %s", async (_name, options) => {
+    const fake = await startFakeService(options);
+    await expect(
+      verifyEvidenceOpsDeployment({ baseUrl: fake.baseUrl, allowHttpForTest: true }),
+    ).rejects.toThrow(/redirect|URL|response/i);
+    expect(fake.requests.some(({ path }) => path.startsWith("/redirected-"))).toBe(false);
   });
 
   it.each([
@@ -402,6 +526,62 @@ describe("EvidenceOps deployment verifier", () => {
       operationId: "private customer credential",
     }));
     await expectRejected({ runBody: events }, /operation|identifier|malformed|unsafe/i);
+  });
+
+  it("rejects a response identifier equal to the bearer token", async () => {
+    const token = "token-live-123";
+    const events = validEvents().map((event) => ({ ...event, operationId: token }));
+    const fake = await startFakeService({ runBody: events });
+    await expect(
+      verifyEvidenceOpsDeployment({
+        baseUrl: fake.baseUrl,
+        token,
+        allowHttpForTest: true,
+      }),
+    ).rejects.toThrow(/token|identifier|metadata|unsafe/i);
+  });
+
+  it("hashes source-shaped base64url identifiers before emitting proof", async () => {
+    const sourceShapedId = Buffer.from(originalSource).toString("base64url");
+    const events = structuredClone(validEvents()).map((event) => ({
+      ...event,
+      operationId: sourceShapedId,
+    }));
+    const fake = await startFakeService({ runBody: events });
+    const proof = await verifyEvidenceOpsDeployment({
+      baseUrl: fake.baseUrl,
+      allowHttpForTest: true,
+    });
+    expect(proof.run.operationId).toBe(proofId(sourceShapedId));
+    expect(JSON.stringify(proof)).not.toContain(sourceShapedId);
+    expect(Buffer.from(proof.run.operationId, "base64url").toString()).not.toContain(originalSource);
+  });
+
+  it.each([
+    ["untrusted model", { model: "gemini-2.5-flash-private-token" }],
+    ["untrusted region", { deployment: { ...health.evidenceOps.deployment, region: "secret-region" } }],
+    ["untrusted revision", { deployment: { ...health.evidenceOps.deployment, revision: "totally-secret" } }],
+  ])("rejects %s metadata", async (_name, patch) => {
+    await expectRejected(
+      { healthBody: { ...health, evidenceOps: { ...health.evidenceOps, ...patch } } },
+      /model|region|revision|trusted|expected/i,
+    );
+  });
+
+  it("pre-rejects an oversized declared Content-Length", async () => {
+    await expectRejected(
+      { runContentLength: 2 * 1024 * 1024 + 1 },
+      /content-length|size|limit/i,
+    );
+  });
+
+  it("cancels a streamed response immediately after the byte cap", async () => {
+    const fake = await startOversizedStreamingService();
+    await expect(
+      verifyEvidenceOpsDeployment({ baseUrl: fake.baseUrl, allowHttpForTest: true }),
+    ).rejects.toThrow(/size|limit|exceed/i);
+    await fake.closed;
+    expect(fake.bytesWritten()).toBeLessThan(fake.totalBytes);
   });
 
   it.each([

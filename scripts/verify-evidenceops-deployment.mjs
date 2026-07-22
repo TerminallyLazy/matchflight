@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -9,6 +10,9 @@ import {
 
 const RESPONSE_LIMIT_BYTES = 2 * 1024 * 1024;
 const REQUEST_TIMEOUT_MS = 15_000;
+const TRUSTED_MODEL = "gemini-2.5-flash";
+const TRUSTED_REGION = "us-central1";
+const TRUSTED_REVISION_PATTERN = /^matchflight-evidenceops-\d{5}-[a-z0-9]{3}$/;
 const EXPECTED_EVENT_TYPES = [
   "request.accepted",
   "mapper.completed",
@@ -95,6 +99,29 @@ function sameOrderedValues(actual, expected) {
   return actual.length === expected.length && actual.every((value, index) => value === expected[index]);
 }
 
+function sha256(value) {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+function proofIdentifier(value) {
+  return `sha256:${sha256(value)}`;
+}
+
+function rejectTokenValues(value, token) {
+  if (typeof token !== "string" || token.length === 0) return;
+  if (typeof value === "string") {
+    if (value === token) fail("response identifier or metadata equals the bearer token");
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) rejectTokenValues(item, token);
+    return;
+  }
+  if (value && typeof value === "object") {
+    for (const item of Object.values(value)) rejectTokenValues(item, token);
+  }
+}
+
 function validateBaseUrl(baseUrl, allowHttpForTest) {
   if (typeof baseUrl !== "string" || baseUrl.trim().length === 0) {
     fail("MATCHFLIGHT_EVIDENCEOPS_BASE_URL is required");
@@ -132,24 +159,84 @@ function requestHeaders(token, additions = {}) {
 
 async function safeFetch(fetchImpl, input, init, stage) {
   const timeoutSignal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  let response;
   try {
-    return await fetchImpl(input, { ...init, signal: timeoutSignal });
+    response = await fetchImpl(input, {
+      ...init,
+      redirect: "error",
+      signal: timeoutSignal,
+    });
   } catch {
-    fail(`${stage} request did not complete`);
+    fail(`${stage} request failed or redirected`);
+  }
+  const expectedUrl = new URL(input).href;
+  if (response.redirected || response.url !== expectedUrl) {
+    cancelBody(response);
+    fail(`${stage} response URL does not match the requested URL`);
+  }
+  return response;
+}
+
+function cancelBody(response) {
+  try {
+    const cancellation = response.body?.cancel();
+    cancellation?.catch?.(() => {});
+  } catch {
+    // A cancellation failure must not replace the bounded verifier error.
   }
 }
 
 async function responseText(response, stage) {
-  let body;
+  const declaredLength = response.headers?.get?.("content-length");
+  if (declaredLength !== null && declaredLength !== undefined) {
+    if (!/^\d+$/.test(declaredLength)) {
+      cancelBody(response);
+      fail(`${stage} content-length is malformed`);
+    }
+    if (Number(declaredLength) > RESPONSE_LIMIT_BYTES) {
+      cancelBody(response);
+      fail(`${stage} content-length exceeds the verification size limit`);
+    }
+  }
+
+  if (!response.body || typeof response.body.getReader !== "function") {
+    fail(`${stage} response body is unavailable`);
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let byteCount = 0;
+  let body = "";
   try {
-    body = await response.text();
-  } catch {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      byteCount += value.byteLength;
+      if (byteCount > RESPONSE_LIMIT_BYTES) {
+        try {
+          const cancellation = reader.cancel();
+          cancellation?.catch?.(() => {});
+        } catch {
+          // The size violation remains the only reported error.
+        }
+        fail(`${stage} streamed response exceeds the verification size limit`);
+      }
+      body += decoder.decode(value, { stream: true });
+    }
+    body += decoder.decode();
+    return body;
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      error.message.startsWith("EvidenceOps deployment verification failed:")
+    ) throw error;
+    try {
+      const cancellation = reader.cancel();
+      cancellation?.catch?.(() => {});
+    } catch {
+      // The bounded read failure remains the only reported error.
+    }
     fail(`${stage} response body could not be read`);
   }
-  if (Buffer.byteLength(body, "utf8") > RESPONSE_LIMIT_BYTES) {
-    fail(`${stage} response body exceeds the verification limit`);
-  }
-  return body;
 }
 
 function requireResponse(response, stage, expectedContentType) {
@@ -193,6 +280,11 @@ function validateHealth(value) {
     "health deployment revision",
     /^[a-z0-9][a-z0-9-]*$/,
   );
+  requireLiteral(model, TRUSTED_MODEL, "health model");
+  requireLiteral(region, TRUSTED_REGION, "health deployment region");
+  if (!TRUSTED_REVISION_PATTERN.test(revision)) {
+    fail("health deployment revision does not match the trusted Cloud Run format");
+  }
   return { model, region, revision };
 }
 
@@ -205,6 +297,7 @@ function validateMapper(value, label) {
   requireLiteral(mapper.provider, "google-vertex-ai", `${label} provider`);
   requireLiteral(mapper.mode, "vertex-ai", `${label} mode`);
   safeProofValue(mapper.model, `${label} model`, /^[a-zA-Z0-9][a-zA-Z0-9._:/-]*$/);
+  requireLiteral(mapper.model, TRUSTED_MODEL, `${label} model`);
   if (mapper.resolvedModelVersion !== undefined) {
     safeProofValue(
       mapper.resolvedModelVersion,
@@ -269,6 +362,38 @@ function validateResult(value) {
       fail(`result ${name} semantic digest is malformed`);
     }
   }
+  const expectedOriginalDigest = sha256(SAMPLE_WORKFLOW.originalSource);
+  const expectedCorrectedDigest = sha256(SAMPLE_WORKFLOW.correctedSource);
+  requireLiteral(revisions.original.revision, 1, "result original revision number");
+  requireLiteral(revisions.corrected.revision, 2, "result corrected revision number");
+  requireLiteral(
+    revisions.original.semanticDigest,
+    expectedOriginalDigest,
+    "result original revision digest",
+  );
+  requireLiteral(
+    revisions.corrected.semanticDigest,
+    expectedCorrectedDigest,
+    "result corrected revision digest",
+  );
+  const expectedOriginalIdentity =
+    `evidence:${SAMPLE_WORKFLOW.sourceKey}:revision:1:${expectedOriginalDigest}`;
+  const expectedCorrectedIdentity =
+    `evidence:${SAMPLE_WORKFLOW.sourceKey}:revision:2:${expectedCorrectedDigest}`;
+  requireLiteral(
+    revisions.original.sourceIdentity,
+    expectedOriginalIdentity,
+    "result original revision identity",
+  );
+  requireLiteral(
+    revisions.corrected.sourceIdentity,
+    expectedCorrectedIdentity,
+    "result corrected revision identity",
+  );
+  if (
+    revisions.original.semanticDigest === revisions.corrected.semanticDigest ||
+    revisions.original.sourceIdentity === revisions.corrected.sourceIdentity
+  ) fail("result revisions do not prove a genuine source change");
 
   if (!Array.isArray(completed.outputs) || completed.outputs.length !== EXPECTED_OUTPUT_IDS.length) {
     fail("result output count does not match the committed sample");
@@ -295,6 +420,45 @@ function validateResult(value) {
   if (!sameOrderedValues(outputIds, EXPECTED_OUTPUT_IDS)) {
     fail("result outputs do not match the committed sample");
   }
+  const outputById = new Map(completed.outputs.map((output) => [output.outputId, output]));
+  let topologyEdgeCount = 0;
+  for (const output of completed.outputs) {
+    const parents = output.parentOutputIds;
+    if (new Set(parents).size !== parents.length) fail("result topology contains duplicate edges");
+    for (const parentId of parents) {
+      if (parentId === output.outputId || !outputById.has(parentId)) {
+        fail("result topology contains an invalid parent edge");
+      }
+    }
+    topologyEdgeCount += parents.length + (output.dependsOnSource ? 1 : 0);
+  }
+  const visiting = new Set();
+  const visited = new Set();
+  const visit = (outputId) => {
+    if (visiting.has(outputId)) fail("result topology contains a cycle");
+    if (visited.has(outputId)) return;
+    visiting.add(outputId);
+    for (const parentId of outputById.get(outputId).parentOutputIds) visit(parentId);
+    visiting.delete(outputId);
+    visited.add(outputId);
+  };
+  for (const outputId of EXPECTED_OUTPUT_IDS) visit(outputId);
+  const reachable = new Set(
+    completed.outputs.filter(({ dependsOnSource }) => dependsOnSource).map(({ outputId }) => outputId),
+  );
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const output of completed.outputs) {
+      if (!reachable.has(output.outputId) && output.parentOutputIds.some((id) => reachable.has(id))) {
+        reachable.add(output.outputId);
+        changed = true;
+      }
+    }
+  }
+  if (EXPECTED_OUTPUT_IDS.some((outputId) => !reachable.has(outputId))) {
+    fail("result retraction set contains outputs that are not reachable from the corrected source");
+  }
 
   const outcome = object(completed.outcome, "result outcome");
   exactKeys(outcome, ["decision", "reason", "retractedOutputIds"], "result outcome");
@@ -311,8 +475,8 @@ function validateResult(value) {
     "retractedOutputIds",
     "scope",
     "financialAuthority",
+    "supersedesSourceIdentity",
   ];
-  if (Object.hasOwn(receipt, "supersedesSourceIdentity")) receiptKeys.push("supersedesSourceIdentity");
   exactKeys(receipt, receiptKeys, "result receipt");
   if (typeof receipt.receiptId !== "string" || !/^[a-f0-9]{64}$/.test(receipt.receiptId)) {
     fail("result receipt ID is malformed");
@@ -324,9 +488,17 @@ function validateResult(value) {
     reasonCodes.some((code) => !/^[A-Z][A-Z0-9_]{0,79}$/.test(code))
   ) fail("result receipt reason codes do not match the committed correction");
   nonEmptyString(receipt.sourceIdentity, "result receipt source identity");
-  if (receipt.supersedesSourceIdentity !== undefined) {
-    nonEmptyString(receipt.supersedesSourceIdentity, "result superseded source identity");
-  }
+  nonEmptyString(receipt.supersedesSourceIdentity, "result superseded source identity");
+  requireLiteral(
+    receipt.sourceIdentity,
+    expectedCorrectedIdentity,
+    "result receipt corrected source identity",
+  );
+  requireLiteral(
+    receipt.supersedesSourceIdentity,
+    expectedOriginalIdentity,
+    "result receipt superseded source identity",
+  );
   const receiptIds = requireStringArray(receipt.retractedOutputIds, "result receipt retracted output IDs");
   requireLiteral(receipt.scope, "data_use_only", "result receipt scope");
   requireFalse(receipt.financialAuthority, "result receipt financial authority");
@@ -353,7 +525,14 @@ function validateResult(value) {
   requireLiteral(authority.inputRetention, "none", "result input retention");
   requireFalse(authority.rawCustomerTextLogged, "result raw customer text logging");
 
-  return { runId, mapper, receiptId: receipt.receiptId, reasonCodes, authority };
+  return {
+    runId,
+    mapper,
+    receiptId: receipt.receiptId,
+    reasonCodes,
+    authority,
+    topologyEdgeCount,
+  };
 }
 
 function validateEvents(events, healthDescriptor) {
@@ -389,6 +568,7 @@ function validateEvents(events, healthDescriptor) {
   const revision = events[3];
   requireLiteral(revision.retractedOutputCount, EXPECTED_OUTPUT_IDS.length, "revision retraction count");
   const completed = validateResult(events[4].result);
+  requireLiteral(edgeCount, completed.topologyEdgeCount, "validated topology edge count");
   if (
     completed.mapper.provider !== mapped.provider ||
     completed.mapper.mode !== mapped.mode ||
@@ -438,7 +618,9 @@ export async function verifyEvidenceOpsDeployment({
   );
   requireResponse(healthResponse, "health", "application/json");
   const healthBody = await responseText(healthResponse, "health");
-  const healthDescriptor = validateHealth(parseJson(healthBody, "health"));
+  const parsedHealth = parseJson(healthBody, "health");
+  rejectTokenValues(parsedHealth, token);
+  const healthDescriptor = validateHealth(parsedHealth);
 
   const request = createRequestFromDraft(SAMPLE_WORKFLOW);
   const runResponse = await safeFetch(
@@ -457,7 +639,9 @@ export async function verifyEvidenceOpsDeployment({
   requireResponse(runResponse, "EvidenceOps run", "application/x-ndjson");
   const runBody = await responseText(runResponse, "EvidenceOps run");
   rejectSourceLeakage(runBody, "EvidenceOps stream");
-  const verified = validateEvents(parseNdjson(runBody), healthDescriptor);
+  const events = parseNdjson(runBody);
+  rejectTokenValues(events, token);
+  const verified = validateEvents(events, healthDescriptor);
 
   const proof = {
     formatVersion: "evidenceops-deployment-proof/v1",
@@ -469,9 +653,9 @@ export async function verifyEvidenceOpsDeployment({
       deploymentRevision: healthDescriptor.revision,
     },
     run: {
-      operationId: verified.operationId,
-      runId: verified.completed.runId,
-      receiptId: verified.completed.receiptId,
+      operationId: proofIdentifier(verified.operationId),
+      runId: proofIdentifier(verified.completed.runId),
+      receiptId: proofIdentifier(verified.completed.receiptId),
       mapperProvider: verified.completed.mapper.provider,
       mapperMode: verified.completed.mapper.mode,
       mapperModel: verified.completed.mapper.model,

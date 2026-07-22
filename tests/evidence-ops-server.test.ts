@@ -491,4 +491,76 @@ describe("EvidenceOps HTTP transport", () => {
       expect(fixturePropose).not.toHaveBeenCalled();
     },
   );
+
+  it.each(
+    ["/api/evidenceops", "/api/evidenceops/fixture"].flatMap((pathname) =>
+      ["application/json-evil", "application/jsonpatch", "application/json+evil"].map(
+        (contentType) => [pathname, contentType] as const,
+      ),
+    ),
+  )("rejects JSON-like media type %s with %s", async (pathname, contentType) => {
+    const liveMapper = new FixtureEvidenceMapper();
+    const fixtureMapper = new FixtureEvidenceMapper();
+    const livePropose = vi.spyOn(liveMapper, "propose");
+    const fixturePropose = vi.spyOn(fixtureMapper, "propose");
+    const running = await startServer({
+      port: 0,
+      evidenceMapper: liveMapper,
+      fixtureEvidenceMapper: fixtureMapper,
+      evidenceOpsAccessToken: "test-evidenceops-capability",
+    });
+    closeCallbacks.push(running.close);
+
+    const response = await fetch(`${running.url}${pathname}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": contentType,
+        Authorization: "Bearer test-evidenceops-capability",
+      },
+      body: JSON.stringify(payload),
+    });
+
+    expect(response.status).toBe(415);
+    expect(await response.json()).toEqual({ error: "application_json_required" });
+    expect(livePropose).not.toHaveBeenCalled();
+    expect(fixturePropose).not.toHaveBeenCalled();
+  });
+
+  it.each(
+    ["/api/evidenceops", "/api/evidenceops/fixture"].flatMap((pathname) =>
+      [
+        "application/json",
+        "APPLICATION/JSON",
+        " application/json ; charset=utf-8 ",
+      ].map((contentType) => [pathname, contentType] as const),
+    ),
+  )("accepts exact JSON media type %s with %s", async (pathname, contentType) => {
+    const liveMapper = new FixtureEvidenceMapper();
+    const fixtureMapper = new FixtureEvidenceMapper();
+    const livePropose = vi.spyOn(liveMapper, "propose");
+    const fixturePropose = vi.spyOn(fixtureMapper, "propose");
+    const running = await startServer({
+      port: 0,
+      evidenceMapper: liveMapper,
+      fixtureEvidenceMapper: fixtureMapper,
+      evidenceOpsAccessToken: "test-evidenceops-capability",
+    });
+    closeCallbacks.push(running.close);
+
+    const response = await fetch(`${running.url}${pathname}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": contentType,
+        Authorization: "Bearer test-evidenceops-capability",
+      },
+      body: JSON.stringify(payload),
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      formatVersion: "evidenceops-result/v1",
+    });
+    expect(livePropose).toHaveBeenCalledTimes(pathname.endsWith("/fixture") ? 0 : 1);
+    expect(fixturePropose).toHaveBeenCalledTimes(pathname.endsWith("/fixture") ? 1 : 0);
+  });
 });

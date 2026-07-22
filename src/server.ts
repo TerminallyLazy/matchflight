@@ -83,6 +83,11 @@ function wantsEvidenceOpsStream(request: IncomingMessage): boolean {
     .includes("application/x-ndjson");
 }
 
+function hasApplicationJsonMediaType(request: IncomingMessage): boolean {
+  const mediaType = (request.headers["content-type"] ?? "").split(";", 1)[0];
+  return mediaType?.trim().toLowerCase() === "application/json";
+}
+
 function json(response: ServerResponse, status: number, value: unknown): void {
   const body = JSON.stringify(value, null, 2);
   response.writeHead(status, {
@@ -288,7 +293,7 @@ async function handleEvidenceOpsRequest(
     json(response, 403, { error: "forbidden" });
     return;
   }
-  if (!(request.headers["content-type"] ?? "").toLowerCase().startsWith("application/json")) {
+  if (!hasApplicationJsonMediaType(request)) {
     json(response, 415, { error: "application_json_required" });
     return;
   }
@@ -462,7 +467,7 @@ export async function startServer(
           json(response, 403, { error: "forbidden" });
           return;
         }
-        if (!(request.headers["content-type"] ?? "").toLowerCase().startsWith("application/json")) {
+        if (!hasApplicationJsonMediaType(request)) {
           json(response, 415, { error: "application_json_required" });
           return;
         }

@@ -1,0 +1,772 @@
+import { expect, test, type Page } from "@playwright/test";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import type {
+  EvidenceOpsRequest,
+  EvidenceOpsResult,
+} from "../../src/evidence-ops-contracts.js";
+import { createEvidenceOpsEventFactory } from "../../src/evidence-ops-events.js";
+
+const occurredAt = "2026-07-22T12:00:00.000Z";
+const digest = (character: string) => character.repeat(64);
+
+const sampleRequest = {
+  formatVersion: "evidenceops-request/v1",
+  workflowName: "Customer renewal quote",
+  sourceKey: "pricing-policy",
+  originalSource: "Annual plan: $1,200. Renewal discount: 15%.",
+  correctedSource: "Annual plan: $1,200. Renewal discount: 10%.",
+  downstreamOutputs: [
+    {
+      outputId: "renewal-email",
+      kind: "customer-message",
+      summary: "Quoted 15% discount",
+    },
+    {
+      outputId: "account-note",
+      kind: "crm-note",
+      summary: "Recorded discounted total",
+    },
+    {
+      outputId: "forecast-rollup",
+      kind: "forecast",
+      summary: "Included renewal value",
+    },
+  ],
+} satisfies EvidenceOpsRequest;
+
+function resultFor(
+  mode: "vertex-ai" | "fixture",
+  request: EvidenceOpsRequest = sampleRequest,
+): EvidenceOpsResult {
+  const retractedOutputIds = request.downstreamOutputs.map(({ outputId }) => outputId);
+  const provider = mode === "vertex-ai" ? "google-vertex-ai" : "local-fixture";
+  const model = mode === "vertex-ai" ? "gemini-2.5-flash" : "deterministic-sample-v1";
+
+  return {
+    formatVersion: "evidenceops-result/v1",
+    runId: mode === "vertex-ai" ? "browser-live-run-0001" : "browser-fixture-run-0001",
+    executedAt: occurredAt,
+    workflowName: request.workflowName,
+    sourceKey: request.sourceKey,
+    mapper: {
+      provider,
+      mode,
+      model,
+      ...(mode === "vertex-ai"
+        ? {
+            resolvedModelVersion: "gemini-2.5-flash-001",
+            usage: {
+              promptTokenCount: 128,
+              candidatesTokenCount: 64,
+              totalTokenCount: 192,
+            },
+          }
+        : {}),
+    },
+    mapSummary: "Validated renewal correction cascade.",
+    revisions: {
+      original: {
+        revision: 1,
+        sourceIdentity: `${request.sourceKey}:1`,
+        semanticDigest: digest("a"),
+      },
+      corrected: {
+        revision: 2,
+        sourceIdentity: `${request.sourceKey}:2`,
+        semanticDigest: digest("b"),
+      },
+    },
+    outputs: request.downstreamOutputs.map((output, index) => ({
+      ...output,
+      dependsOnSource: index === 0,
+      parentOutputIds: index === 0
+        ? []
+        : [request.downstreamOutputs[index - 1]!.outputId],
+      status: "retracted" as const,
+    })),
+    outcome: {
+      decision: "RETRACT_DEPENDENTS",
+      reason: "SOURCE_SEMANTIC_SUPERSEDED",
+      retractedOutputIds,
+    },
+    receipt: {
+      receiptId: digest(mode === "vertex-ai" ? "c" : "d"),
+      decision: "RETRACT_DEPENDENTS",
+      reasonCodes: ["SOURCE_SEMANTIC_SUPERSEDED"],
+      sourceIdentity: `${request.sourceKey}:2`,
+      supersedesSourceIdentity: `${request.sourceKey}:1`,
+      retractedOutputIds,
+      scope: "data_use_only",
+      financialAuthority: false,
+    },
+    authority: {
+      scope: "data_use_only",
+      financialAuthority: false,
+      canSign: false,
+      canSettle: false,
+      canMoveFunds: false,
+      inputRetention: "none",
+      rawCustomerTextLogged: false,
+    },
+  };
+}
+
+function completedEvents(
+  mode: "vertex-ai" | "fixture",
+  request: EvidenceOpsRequest = sampleRequest,
+) {
+  const result = resultFor(mode, request);
+  const next = createEvidenceOpsEventFactory({
+    operationId: mode === "vertex-ai" ? "browser-live-operation" : "browser-fixture-operation",
+    now: () => new Date(occurredAt),
+  });
+  const events = [
+    next({
+      type: "request.accepted",
+      candidateOutputCount: request.downstreamOutputs.length,
+    }),
+    next({
+      type: "mapper.completed",
+      mapper: result.mapper,
+    }),
+    next({
+      type: "graph.validated",
+      outputCount: request.downstreamOutputs.length,
+      edgeCount: request.downstreamOutputs.length,
+    }),
+    next({
+      type: "revision.applied",
+      retractedOutputCount: request.downstreamOutputs.length,
+    }),
+    next({ type: "run.completed", result }),
+  ];
+  return events.map((event) => JSON.stringify(event));
+}
+
+function failedEvents(request: EvidenceOpsRequest = sampleRequest) {
+  const next = createEvidenceOpsEventFactory({
+    operationId: "browser-live-failure",
+    now: () => new Date(occurredAt),
+  });
+  return [
+    next({
+      type: "request.accepted",
+      candidateOutputCount: request.downstreamOutputs.length,
+    }),
+    next({
+      type: "run.failed",
+      failedStage: "mapper",
+      reasonCode: "MAPPER_UNAVAILABLE",
+      retryable: true,
+      mapper: {
+        provider: "google-vertex-ai",
+        mode: "vertex-ai",
+        model: "gemini-2.5-flash",
+      },
+    }),
+  ].map((event) => JSON.stringify(event));
+}
+
+type MockRequest = {
+  method: string;
+  path: string;
+  body: string;
+};
+
+type MockRuntime = {
+  origin: string;
+  requests: MockRequest[];
+  close: () => Promise<void>;
+};
+
+async function readRequestBody(request: IncomingMessage) {
+  let body = "";
+  for await (const chunk of request) body += chunk.toString();
+  return body;
+}
+
+async function writeNdjson(
+  response: ServerResponse,
+  events: string[],
+  intervalMs: number,
+) {
+  response.writeHead(200, {
+    "Content-Type": "application/x-ndjson",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+  });
+  for (const [index, event] of events.entries()) {
+    response.write(`${event}\n`);
+    if (intervalMs > 0 && index < events.length - 1) {
+      await new Promise((resolve) => setTimeout(resolve, intervalMs));
+    }
+  }
+  response.end();
+}
+
+async function startMockRuntime({
+  fixtureAvailable = true,
+  liveFailure = false,
+  intervalMs = 0,
+} = {}): Promise<MockRuntime> {
+  const requests: MockRequest[] = [];
+  const server = createServer(async (request, response) => {
+    const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+    if (request.method === "GET" && path === "/health") {
+      response.writeHead(200, { "Content-Type": "application/json" });
+      response.end(JSON.stringify({
+        evidenceOps: {
+          configured: true,
+          liveCallVerified: false,
+          provider: "google-vertex-ai",
+          mode: "vertex-ai",
+          model: "gemini-2.5-flash",
+          fixtureAvailable,
+          deployment: {
+            revision: "matchflight-evidenceops-browser-test",
+            region: "us-central1",
+          },
+        },
+      }));
+      return;
+    }
+
+    const body = await readRequestBody(request);
+    requests.push({ method: request.method ?? "", path, body });
+    const parsed = JSON.parse(body) as EvidenceOpsRequest;
+    if (request.method === "POST" && path === "/api/evidenceops") {
+      await writeNdjson(
+        response,
+        liveFailure ? failedEvents(parsed) : completedEvents("vertex-ai", parsed),
+        intervalMs,
+      );
+      return;
+    }
+    if (request.method === "POST" && path === "/api/evidenceops/fixture") {
+      await writeNdjson(response, completedEvents("fixture", parsed), intervalMs);
+      return;
+    }
+    response.writeHead(404, { "Content-Type": "application/json" });
+    response.end(JSON.stringify({ error: "not_found" }));
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const address = server.address() as AddressInfo;
+  return {
+    origin: `http://127.0.0.1:${address.port}`,
+    requests,
+    close: () => new Promise<void>((resolve, reject) => {
+      server.close((error) => error ? reject(error) : resolve());
+    }),
+  };
+}
+
+async function routeRuntime(page: Page, runtime: MockRuntime) {
+  await page.route(/\/health$/, (route) =>
+    route.continue({ url: `${runtime.origin}/health` }),
+  );
+  await page.route(/\/api\/evidenceops$/, (route) =>
+    route.continue({ url: `${runtime.origin}/api/evidenceops` }),
+  );
+  await page.route(/\/api\/evidenceops\/fixture$/, (route) =>
+    route.continue({ url: `${runtime.origin}/api/evidenceops/fixture` }),
+  );
+}
+
+async function expectWithinViewportWidth(page: Page, selector: string) {
+  const bounds = await page.locator(selector).evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    return {
+      left: rect.left,
+      right: rect.right,
+      viewportWidth: document.documentElement.clientWidth,
+      documentWidth: document.documentElement.scrollWidth,
+      elementScrollWidth: element.scrollWidth,
+      elementClientWidth: element.clientWidth,
+    };
+  });
+  expect(bounds.left, selector).toBeGreaterThanOrEqual(-1);
+  expect(bounds.right, selector).toBeLessThanOrEqual(bounds.viewportWidth + 1);
+  expect(bounds.documentWidth, selector).toBe(bounds.viewportWidth);
+  expect(bounds.elementScrollWidth, selector).toBeLessThanOrEqual(
+    bounds.elementClientWidth + 1,
+  );
+}
+
+async function visibleTextContrastFailures(page: Page, selectors: string[]) {
+  return page.evaluate((targets) => {
+    type Color = [number, number, number, number];
+    function color(value: string): Color {
+      const channels = value.match(/[\d.]+/g)?.map(Number) ?? [];
+      return [
+        channels[0] ?? 0,
+        channels[1] ?? 0,
+        channels[2] ?? 0,
+        channels[3] ?? 1,
+      ];
+    }
+    function luminance(rgb: Color) {
+      const values = rgb.map((value) => {
+        const channel = value / 255;
+        return channel <= 0.04045
+          ? channel / 12.92
+          : ((channel + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * values[0] + 0.7152 * values[1] + 0.0722 * values[2];
+    }
+    function over(top: Color, bottom: Color): Color {
+      const alpha = top[3] + bottom[3] * (1 - top[3]);
+      if (alpha === 0) return [0, 0, 0, 0];
+      return [
+        (top[0] * top[3] + bottom[0] * bottom[3] * (1 - top[3])) / alpha,
+        (top[1] * top[3] + bottom[1] * bottom[3] * (1 - top[3])) / alpha,
+        (top[2] * top[3] + bottom[2] * bottom[3] * (1 - top[3])) / alpha,
+        alpha,
+      ];
+    }
+    function background(element: Element) {
+      let resolved: Color = [0, 0, 0, 0];
+      let current: Element | null = element;
+      while (current) {
+        resolved = over(resolved, color(getComputedStyle(current).backgroundColor));
+        if (resolved[3] >= 0.999) return resolved;
+        current = current.parentElement;
+      }
+      return over(resolved, color(getComputedStyle(document.documentElement).backgroundColor));
+    }
+
+    return targets.flatMap((selector) =>
+      [...document.querySelectorAll(selector)].flatMap((element) => {
+        if (
+          !(element instanceof HTMLElement) ||
+          !element.checkVisibility() ||
+          (element.textContent ?? "").trim().length === 0
+        ) {
+          return [];
+        }
+        const style = getComputedStyle(element);
+        const backdrop = background(element);
+        const foreground = over(color(style.color), backdrop);
+        const lighter = Math.max(luminance(foreground), luminance(backdrop));
+        const darker = Math.min(luminance(foreground), luminance(backdrop));
+        const ratio = (lighter + 0.05) / (darker + 0.05);
+        const fontSize = Number.parseFloat(style.fontSize);
+        const weight = Number.parseInt(style.fontWeight, 10) || 400;
+        const large = fontSize >= 24 || (fontSize >= 18.66 && weight >= 700);
+        const minimum = large ? 3 : 4.5;
+        return ratio + 0.01 < minimum
+          ? [{ selector, text: element.innerText.slice(0, 80), ratio, minimum }]
+          : [];
+      }),
+    );
+  }, selectors);
+}
+
+test("runs the complete guided Vertex path with truthful milestones and authority", async ({
+  page,
+}) => {
+  const runtime = await startMockRuntime({ intervalMs: 600 });
+  const consoleErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  await routeRuntime(page, runtime);
+
+  try {
+    await page.goto("./");
+    await expect(page.getByText("Vertex AI configured", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Run live evidence check" }).click();
+
+    await expect(page.getByText("Gemini mapping completed", { exact: true })).toBeVisible();
+    await expect(page.getByText("Graph validation completed", { exact: true })).toBeVisible();
+    await expect(page.getByText("Source revision applied", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("heading", {
+        name: "Every affected decision changes with the source",
+      }),
+    ).toBeVisible();
+    await expect(page.getByText("3 downstream outputs retracted", { exact: true })).toBeVisible();
+    await expect(page.getByText("Vertex AI completed", { exact: true })).toBeVisible();
+    await expect(page.getByText("Financial authority", { exact: true }).first().locator("..")).toContainText(
+      "None",
+    );
+    expect(consoleErrors).toEqual([]);
+  } finally {
+    await runtime.close();
+  }
+});
+
+test("never falls back silently and preserves a custom edit through explicit fixture recovery", async ({
+  page,
+}) => {
+  const runtime = await startMockRuntime({
+    fixtureAvailable: true,
+    liveFailure: true,
+  });
+  await routeRuntime(page, runtime);
+
+  try {
+    await page.goto("./");
+    await page.getByRole("button", { name: "Build your own workflow" }).click();
+    const workflowName = page.getByLabel("Workflow name");
+    await workflowName.fill("Custom renewal evidence check");
+    await page.getByRole("button", { name: "Run live evidence check" }).click();
+
+    await expect(page.getByRole("heading", { name: "The check did not complete." })).toBeVisible();
+    expect(runtime.requests.map(({ path }) => path)).toEqual(["/api/evidenceops"]);
+    await expect(page.getByRole("button", { name: "Run labeled fixture" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Edit workflow" }).click();
+    await expect(workflowName).toHaveValue("Custom renewal evidence check");
+    await page.getByRole("button", { name: "Run live evidence check" }).click();
+    await expect(page.getByRole("heading", { name: "The check did not complete." })).toBeVisible();
+    expect(runtime.requests.map(({ path }) => path)).toEqual([
+      "/api/evidenceops",
+      "/api/evidenceops",
+    ]);
+
+    await page.getByRole("button", { name: "Run labeled fixture" }).click();
+    await expect(page.getByText("Local fixture · deterministic", { exact: true })).toBeVisible();
+    await expect(page.getByText("Custom renewal evidence check · pricing-policy", { exact: true })).toBeVisible();
+    expect(runtime.requests.map(({ path }) => path)).toEqual([
+      "/api/evidenceops",
+      "/api/evidenceops",
+      "/api/evidenceops/fixture",
+    ]);
+
+    await page.getByRole("button", { name: "Inspect operation metadata" }).click();
+    await expect(page.locator("#operation-log")).toContainText('"mode": "fixture"');
+
+    const downloadPromise = page.waitForEvent("download");
+    await page.getByRole("link", { name: "Download receipt JSON" }).click();
+    const download = await downloadPromise;
+    const stream = await download.createReadStream();
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+    const downloaded = JSON.parse(Buffer.concat(chunks).toString("utf8")) as EvidenceOpsResult;
+    expect(downloaded).toMatchObject({
+      runId: "browser-fixture-run-0001",
+      mapper: {
+        provider: "local-fixture",
+        mode: "fixture",
+        model: "deterministic-sample-v1",
+      },
+    });
+  } finally {
+    await runtime.close();
+  }
+});
+
+test("does not offer fixture recovery when health disables the fixture endpoint", async ({
+  page,
+}) => {
+  const runtime = await startMockRuntime({
+    fixtureAvailable: false,
+    liveFailure: true,
+  });
+  await routeRuntime(page, runtime);
+
+  try {
+    await page.goto("./");
+    await page.getByRole("button", { name: "Run live evidence check" }).click();
+    await expect(page.getByRole("heading", { name: "The check did not complete." })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Run labeled fixture" })).toBeHidden();
+    expect(runtime.requests.map(({ path }) => path)).toEqual(["/api/evidenceops"]);
+  } finally {
+    await runtime.close();
+  }
+});
+
+test("provides a sample-filled structured editor with ordered rows and blocks duplicate IDs locally", async ({
+  page,
+}) => {
+  const runtime = await startMockRuntime();
+  await routeRuntime(page, runtime);
+
+  try {
+    await page.goto("./");
+    await page.getByRole("button", { name: "Build your own workflow" }).click();
+    await expect(page.getByLabel("Workflow name")).toHaveValue("Customer renewal quote");
+    await expect(page.getByLabel("Original source")).toHaveValue(sampleRequest.originalSource);
+    await expect(page.getByLabel("Corrected source")).toHaveValue(sampleRequest.correctedSource);
+
+    const outputIds = page.getByLabel("Output ID");
+    const outputKinds = page.getByLabel("Kind");
+    await expect(outputIds).toHaveCount(3);
+    await page.getByRole("button", { name: "Add output" }).click();
+    await expect(outputIds).toHaveCount(4);
+    await expect(outputKinds.nth(3)).toHaveValue("agent-output");
+    await outputIds.nth(3).fill("follow-up-agent");
+    await outputKinds.nth(3).fill("agent-output");
+    await page.getByLabel("Summary").nth(3).fill("Follow-up action from corrected source");
+
+    await page.getByRole("button", { name: "Move output up" }).last().focus();
+    await page.keyboard.press("Enter");
+    expect(await outputIds.evaluateAll((inputs) =>
+      inputs.map((input) => (input as HTMLInputElement).value),
+    )).toEqual([
+      "renewal-email",
+      "account-note",
+      "follow-up-agent",
+      "forecast-rollup",
+    ]);
+    await page.getByRole("button", { name: "Move output down" }).first().click();
+    expect(await outputIds.evaluateAll((inputs) =>
+      inputs.map((input) => (input as HTMLInputElement).value),
+    )).toEqual([
+      "account-note",
+      "renewal-email",
+      "follow-up-agent",
+      "forecast-rollup",
+    ]);
+
+    await outputIds.nth(1).fill("account-note");
+    await page.getByRole("button", { name: "Run live evidence check" }).click();
+    await expect(page.locator("#editor-status")).toHaveText(
+      "Downstream output IDs must be unique.",
+    );
+    await expect(page.locator("#editor-status")).toHaveAttribute("data-state", "error");
+    expect(runtime.requests).toEqual([]);
+  } finally {
+    await runtime.close();
+  }
+});
+
+test("makes every structured-editor action reachable and operable from the keyboard", async ({
+  page,
+}) => {
+  const runtime = await startMockRuntime();
+  await routeRuntime(page, runtime);
+
+  try {
+    await page.goto("./");
+    await page.getByRole("button", { name: "Run live evidence check" }).focus();
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Build your own workflow" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByLabel("Workflow name")).toBeFocused();
+
+    const reachedIds = new Set<string>();
+    const reachedOutputActions = new Set<string>();
+    for (let index = 0; index < 80; index += 1) {
+      const focused = await page.evaluate(() => {
+        const element = document.activeElement;
+        return element instanceof HTMLElement
+          ? {
+              id: element.id,
+              outputAction: element.dataset.outputAction ?? "",
+            }
+          : { id: "", outputAction: "" };
+      });
+      if (focused.id) reachedIds.add(focused.id);
+      if (focused.outputAction) reachedOutputActions.add(focused.outputAction);
+      if (focused.id === "close-editor") break;
+      await page.keyboard.press("Tab");
+    }
+
+    expect([...reachedIds]).toEqual(expect.arrayContaining([
+      "workflow-name",
+      "source-key",
+      "original-source",
+      "corrected-source",
+      "add-output",
+      "run-custom-live",
+      "clear-workflow",
+      "close-editor",
+    ]));
+    expect(reachedOutputActions).toEqual(new Set(["up", "down", "remove"]));
+
+    const capability = page.getByText("Protected deployment capability", { exact: true });
+    await capability.focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Tab");
+    await expect(page.locator("#access-token")).toBeFocused();
+
+    await page.locator('button[data-output-action="down"]').first().focus();
+    await page.keyboard.press("Enter");
+    expect(await page.getByLabel("Output ID").evaluateAll((inputs) =>
+      inputs.map((input) => (input as HTMLInputElement).value),
+    )).toEqual([
+      "account-note",
+      "renewal-email",
+      "forecast-rollup",
+    ]);
+    await page.locator("#run-custom-live").focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("heading", { name: "Evidence check complete." })).toBeVisible();
+    expect(runtime.requests).toHaveLength(1);
+    expect(runtime.requests[0]!.path).toBe("/api/evidenceops");
+    const submitted = JSON.parse(runtime.requests[0]!.body) as EvidenceOpsRequest;
+    expect(submitted.downstreamOutputs.map(({ outputId }) => outputId)).toEqual([
+      "account-note",
+      "renewal-email",
+      "forecast-rollup",
+    ]);
+  } finally {
+    await runtime.close();
+  }
+});
+
+test("honors reduced motion and resolves the cascade directly to its final state", async ({
+  page,
+}) => {
+  const runtime = await startMockRuntime();
+  await routeRuntime(page, runtime);
+
+  try {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("./");
+    await page.getByRole("button", { name: "Run live evidence check" }).click();
+    const cascade = page.locator("#cascade-panel");
+    await expect(cascade).toHaveClass(/cascade-panel--complete/);
+    await expect(page.getByRole("button", { name: "Show final state" })).toBeHidden();
+    const outputStates = await page.locator(".cascade-output--animated").evaluateAll((outputs) =>
+      outputs.map((output) => {
+        const style = getComputedStyle(output);
+        return {
+          animationDuration: style.animationDuration,
+          animationDelay: style.animationDelay,
+          opacity: style.opacity,
+          transform: style.transform,
+        };
+      }),
+    );
+    expect(outputStates).toEqual([
+      { animationDuration: "0s", animationDelay: "0s", opacity: "1", transform: "none" },
+      { animationDuration: "0s", animationDelay: "0s", opacity: "1", transform: "none" },
+      { animationDuration: "0s", animationDelay: "0s", opacity: "1", transform: "none" },
+    ]);
+  } finally {
+    await runtime.close();
+  }
+});
+
+test("Show final state ends the normal-motion cascade immediately", async ({ page }) => {
+  const runtime = await startMockRuntime();
+  await routeRuntime(page, runtime);
+
+  try {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto("./");
+    await page.getByRole("button", { name: "Run live evidence check" }).click();
+    const skip = page.getByRole("button", { name: "Show final state" });
+    await expect(skip).toBeVisible();
+    const clickedAt = Date.now();
+    await skip.focus();
+    await page.keyboard.press("Enter");
+    await expect.poll(
+      async () => ({
+        complete: await page.locator("#cascade-panel").evaluate((panel) =>
+          panel.classList.contains("cascade-panel--complete"),
+        ),
+        skipHidden: await skip.isHidden(),
+        opacities: await page.locator(".cascade-output--animated").evaluateAll((outputs) =>
+          outputs.map((output) => getComputedStyle(output).opacity),
+        ),
+      }),
+      { timeout: 250 },
+    ).toEqual({
+      complete: true,
+      skipHidden: true,
+      opacities: ["1", "1", "1"],
+    });
+    expect(Date.now() - clickedAt).toBeLessThan(250);
+  } finally {
+    await runtime.close();
+  }
+});
+
+test("keeps the CTA, diff, cascade, and receipt in bounds with complete accessible names", async ({
+  page,
+}) => {
+  const runtime = await startMockRuntime();
+  await routeRuntime(page, runtime);
+
+  try {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("./");
+    await expectWithinViewportWidth(page, "#run-live-sample");
+    await page.getByRole("button", { name: "Run live evidence check" }).click();
+    await expect(page.getByRole("heading", { name: "Evidence check complete." })).toBeVisible();
+    for (const selector of ["#source-diff", "#cascade-text", ".receipt-panel"]) {
+      await expectWithinViewportWidth(page, selector);
+    }
+
+    await expect(
+      page.getByRole("img", { name: "Validated correction dependency graph" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("list", { name: "Text correction cascade" }),
+    ).toBeVisible();
+    const session = await page.context().newCDPSession(page);
+    const tree = await session.send("Accessibility.getFullAXTree");
+    const namedRoles = new Set(["button", "link", "image", "heading"]);
+    const emptyNamedNodes = tree.nodes.filter(
+      (node) =>
+        !node.ignored &&
+        namedRoles.has(node.role?.value ?? "") &&
+        !(node.name?.value ?? "").trim(),
+    );
+    expect(emptyNamedNodes).toEqual([]);
+  } finally {
+    await runtime.close();
+  }
+});
+
+test("meets WCAG AA visible-text contrast in ready and completed states", async ({ page }) => {
+  const runtime = await startMockRuntime();
+  await routeRuntime(page, runtime);
+
+  try {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("./");
+    expect(await visibleTextContrastFailures(page, [
+      ".ops-header a",
+      "#runtime-label",
+      "#ready-view .eyebrow",
+      "#ready-view .product-role",
+      "#ready-title",
+      "#ready-view .hero-copy",
+      ".sample-proof span",
+      ".sample-proof strong",
+      ".ready-actions button",
+      ".trust-strip strong",
+      ".trust-strip span",
+    ])).toEqual([]);
+
+    await page.getByRole("button", { name: "Run live evidence check" }).click();
+    await expect(page.getByRole("heading", { name: "Evidence check complete." })).toBeVisible();
+    expect(await visibleTextContrastFailures(page, [
+      "#result-view .eyebrow",
+      "#result-view .product-role",
+      "#result-view h2",
+      "#result-view h3",
+      ".outcome-banner span",
+      ".outcome-banner strong",
+      ".outcome-banner p",
+      ".source-diff span",
+      ".source-diff summary",
+      ".cascade-source span",
+      ".cascade-source strong",
+      ".cascade-layer__label",
+      ".cascade-output strong",
+      ".cascade-output span",
+      ".cascade-output p",
+      ".cascade-text span",
+      ".cascade-text strong",
+      ".execution-list dt",
+      ".execution-list dd",
+      ".receipt-grid dt",
+      ".receipt-grid dd",
+      ".result-actions button",
+      ".result-actions a",
+      ".authority-strip strong",
+      ".authority-strip span",
+    ])).toEqual([]);
+  } finally {
+    await runtime.close();
+  }
+});

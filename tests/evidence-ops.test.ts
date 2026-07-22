@@ -8,6 +8,7 @@ import type {
   EvidenceMapper,
   EvidenceOpsRequest,
 } from "../src/evidence-ops-contracts.js";
+import type { EvidenceOpsMilestone } from "../src/evidence-ops-events.js";
 import { FixtureEvidenceMapper } from "../src/gemini-evidence-mapper.js";
 
 const request = {
@@ -37,12 +38,32 @@ function mapperWith(map: EvidenceMap): EvidenceMapper {
 
 describe("EvidenceOps pipeline", () => {
   it("runs Gemini-style mapping through deterministic validation and retraction", async () => {
+    const milestones: EvidenceOpsMilestone[] = [];
     const result = await runEvidenceOps(request, {
       mapper: new FixtureEvidenceMapper(),
       now: () => new Date("2026-07-22T12:00:00.000Z"),
       runIdFactory: () => "test-run-0001",
+      onMilestone: (milestone) => milestones.push(milestone),
     });
 
+    expect(milestones).toEqual([
+      {
+        type: "mapper.completed",
+        mapper: {
+          provider: "local-fixture",
+          mode: "fixture",
+          model: "deterministic-sample-v1",
+        },
+      },
+      { type: "graph.validated", outputCount: 3, edgeCount: 3 },
+      { type: "revision.applied", retractedOutputCount: 3 },
+    ]);
+    expect(JSON.stringify(milestones)).not.toContain("Renewal discount");
+    expect(result.outcome.retractedOutputIds).toEqual([
+      "renewal-email",
+      "account-note",
+      "forecast-rollup",
+    ]);
     expect(result).toMatchObject({
       formatVersion: "evidenceops-result/v1",
       workflowName: "Customer renewal quote",

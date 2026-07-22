@@ -3,6 +3,7 @@ export * from "./contracts.js";
 export * from "./engine.js";
 export * from "./evidence-ops.js";
 export * from "./evidence-ops-contracts.js";
+export * from "./evidence-ops-events.js";
 export * from "./evidence-revision.js";
 export * from "./gemini-evidence-mapper.js";
 export * from "./kalshi-market-data-gate.js";

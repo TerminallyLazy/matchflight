@@ -8,6 +8,7 @@ import {
   type EvidenceOpsOperationLog,
   type EvidenceOpsResult,
 } from "./evidence-ops-contracts.js";
+import type { EvidenceOpsMilestoneObserver } from "./evidence-ops-events.js";
 import { EvidenceRevisionTracker } from "./evidence-revision.js";
 
 export class EvidenceOpsRejectedError extends Error {
@@ -95,6 +96,7 @@ export async function runEvidenceOps(
     mapper: EvidenceMapper;
     now?: () => Date;
     runIdFactory?: () => string;
+    onMilestone?: EvidenceOpsMilestoneObserver;
   },
 ): Promise<EvidenceOpsResult> {
   const request = EvidenceOpsRequestSchema.parse(input);
@@ -108,10 +110,31 @@ export async function runEvidenceOps(
       "evidence mapper provenance does not match its declared descriptor",
     );
   }
+  options.onMilestone?.({
+    type: "mapper.completed",
+    mapper: {
+      provider: proposal.provider,
+      mode: proposal.mode,
+      model: proposal.model,
+      ...(proposal.resolvedModelVersion
+        ? { resolvedModelVersion: proposal.resolvedModelVersion }
+        : {}),
+      ...(proposal.usage ? { usage: proposal.usage } : {}),
+    },
+  });
   const ordered = validateAndOrderMap(
     request.downstreamOutputs.map(({ outputId }) => outputId),
     proposal.map,
   );
+  options.onMilestone?.({
+    type: "graph.validated",
+    outputCount: ordered.length,
+    edgeCount: ordered.reduce(
+      (count, output) =>
+        count + output.parentOutputIds.length + (output.dependsOnSource ? 1 : 0),
+      0,
+    ),
+  });
   const impacted = impactedOutputIds(ordered);
   const now = options.now?.() ?? new Date();
   const executedAt = now.toISOString();
@@ -153,6 +176,10 @@ export async function runEvidenceOps(
       "corrected evidence did not produce a semantic supersession",
     );
   }
+  options.onMilestone?.({
+    type: "revision.applied",
+    retractedOutputCount: correctedReceipt.retractedOutputIds.length,
+  });
   const outputStates = new Map(
     tracker.state().outputs.map((output) => [output.outputId, output.status]),
   );

@@ -39,7 +39,7 @@
   --retraction: #ff4d57;
   --success: #75d6ae;
   --focus: #ffe08a;
-  --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", "Menlo", monospace;
   --sans: "B612", system-ui, sans-serif;
 }
 

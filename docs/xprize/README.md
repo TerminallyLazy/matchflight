@@ -11,6 +11,7 @@ MatchFlight EvidenceOps helps small businesses find every AI-generated output th
 - Explicit local fixture mapper; production does not silently fall back to it.
 - Server-only EvidenceOps UI mounted separately from MatchFlight's immutable static public proof.
 - Same-origin API boundary, optional bearer capability, 1 MiB request cap, bounded field lengths, and a 12-output maximum.
+- A 50-second application deadline aborts local waiting and prevents deterministic revision work from continuing after timeout; the SDK signal does not guarantee cancellation of provider-side work or charges.
 - Structured operation records contain digests, provenance, counts, latency, and token usage—not submitted source text.
 - Container and guarded Cloud Run deployment script.
 
@@ -45,9 +46,10 @@ The deployment script refuses to infer a project or runtime identity. Before run
 
 1. Create or select a purpose-specific project with billing.
 2. Enable Cloud Run, Cloud Build, Artifact Registry, and Vertex AI APIs.
-3. Create a dedicated runtime service account and grant only `roles/aiplatform.user` plus any platform-minimum role required by the selected deployment flow.
-4. Decide deliberately whether the time-bounded demo is public. The default is authenticated.
-5. If using the app's bearer capability, store it in Secret Manager and pass only the secret name.
+3. Create a dedicated runtime service account. Grant it only application permissions: `roles/aiplatform.user` and, when the bearer capability is stored in Secret Manager, `roles/secretmanager.secretAccessor` scoped to that named secret. Do not grant Cloud Run or Cloud Build deployment roles to the runtime identity.
+4. Configure the separate identity that runs `gcloud run deploy --source .` with the current source-build/deploy roles (including `roles/run.sourceDeveloper` and `roles/serviceusage.serviceUsageConsumer`) and `roles/iam.serviceAccountUser` on the dedicated runtime service account. Configure the Cloud Build service account separately under Google's source-deploy guidance; do not reuse the runtime identity as the deployer or builder.
+5. Decide deliberately whether the time-bounded demo is public. The default is authenticated. A public deployment fails closed unless `MATCHFLIGHT_EVIDENCEOPS_SECRET` names a Secret Manager secret for the app's bearer capability.
+6. Before any public window, configure purpose-specific Vertex AI quota controls and billing alerts, keep the bearer secret out of the repository, and plan a prompt rotation or shutdown time. The application's `AbortSignal` bounds the HTTP wait but, per the Google GenAI SDK contract, does not cancel provider-side work or guarantee that usage stops being billable.
 
 ```bash
 MATCHFLIGHT_GCP_PROJECT=your-purpose-specific-project \

@@ -1,7 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { startServer } from "../src/server.js";
-import type { EvidenceOpsOperationLog } from "../src/evidence-ops-contracts.js";
+import type {
+  EvidenceMapper,
+  EvidenceMapProposal,
+  EvidenceOpsOperationLog,
+} from "../src/evidence-ops-contracts.js";
 import { FixtureEvidenceMapper } from "../src/gemini-evidence-mapper.js";
 
 const closeCallbacks: Array<() => Promise<void>> = [];
@@ -356,5 +360,60 @@ describe("MatchFlight HTTP surface", () => {
       body: "{}",
     });
     expect(wrongMedia.status).toBe(415);
+  });
+
+  it("aborts a mapper and returns a bounded failure at the EvidenceOps deadline", async () => {
+    let observedSignal: AbortSignal | undefined;
+    const descriptor = {
+      provider: "local-fixture" as const,
+      mode: "fixture" as const,
+      model: "never-completes-v1",
+    };
+    const mapper: EvidenceMapper = {
+      descriptor,
+      propose: (_request, options) => {
+        observedSignal = options?.signal;
+        return new Promise<EvidenceMapProposal>(() => {});
+      },
+    };
+    const logs: EvidenceOpsOperationLog[] = [];
+    const running = await startServer({
+      port: 0,
+      evidenceMapper: mapper,
+      evidenceOpsLogger: (record) => logs.push(record),
+      evidenceOpsRequestTimeoutMs: 20,
+    });
+    closeCallbacks.push(running.close);
+
+    const response = await fetch(`${running.url}/api/evidenceops`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        formatVersion: "evidenceops-request/v1",
+        workflowName: "Customer renewal quote",
+        sourceKey: "pricing-policy",
+        originalSource: "Renewal discount: 15%.",
+        correctedSource: "Renewal discount: 10%.",
+        downstreamOutputs: [
+          {
+            outputId: "renewal-email",
+            kind: "customer-message",
+            summary: "Quoted old discount",
+          },
+        ],
+      }),
+    });
+
+    expect(response.status).toBe(504);
+    expect(await response.json()).toMatchObject({
+      error: "evidence_mapper_timeout",
+      message: expect.stringContaining("request deadline"),
+    });
+    expect(observedSignal?.aborted).toBe(true);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({
+      event: "evidenceops.failed",
+      errorType: "EvidenceOpsDeadlineError",
+    });
   });
 });

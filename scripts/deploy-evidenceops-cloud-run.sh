@@ -24,28 +24,34 @@ if [[ "$public_demo" != "true" && "$public_demo" != "false" ]]; then
   exit 2
 fi
 
+if [[ "$public_demo" == "true" && -z "$evidenceops_secret" ]]; then
+  echo "Public EvidenceOps deployments require MATCHFLIGHT_EVIDENCEOPS_SECRET to limit Vertex AI spend." >&2
+  exit 2
+fi
+
 auth_flag="--no-allow-unauthenticated"
 if [[ "$public_demo" == "true" ]]; then
   auth_flag="--allow-unauthenticated"
 fi
 
-secret_args=()
-if [[ -n "$evidenceops_secret" ]]; then
-  secret_args+=("--set-secrets=MATCHFLIGHT_EVIDENCEOPS_TOKEN=${evidenceops_secret}:latest")
-fi
-
 gcloud projects describe "$project" --format='value(projectId)' >/dev/null
 
-gcloud run deploy "$service" \
-  --project "$project" \
-  --region "$region" \
-  --source . \
-  --service-account "$runtime_service_account" \
-  --set-env-vars "GOOGLE_CLOUD_PROJECT=${project},GOOGLE_CLOUD_LOCATION=${region},GEMINI_MODEL=${gemini_model}" \
-  --cpu 1 \
-  --memory 512Mi \
-  --concurrency 20 \
-  --max-instances 3 \
-  --timeout 60 \
-  "$auth_flag" \
-  "${secret_args[@]}"
+deploy_args=(
+  run deploy "$service"
+  --project "$project"
+  --region "$region"
+  --source .
+  --service-account "$runtime_service_account"
+  --set-env-vars "GOOGLE_CLOUD_PROJECT=${project},GOOGLE_CLOUD_LOCATION=${region},GEMINI_MODEL=${gemini_model}"
+  --cpu 1
+  --memory 512Mi
+  --concurrency 20
+  --max-instances 3
+  --timeout 60
+  "$auth_flag"
+)
+if [[ -n "$evidenceops_secret" ]]; then
+  deploy_args+=("--set-secrets=MATCHFLIGHT_EVIDENCEOPS_TOKEN=${evidenceops_secret}:latest")
+fi
+
+gcloud "${deploy_args[@]}"

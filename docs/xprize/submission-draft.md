@@ -40,7 +40,16 @@ Category: Small Business Services.
 
 The first offer is a $1,500 fixed-scope evidence-integrity sprint: map one workflow, reproduce a correction cascade, and deliver a runnable regression fixture plus remediation memo. A request authorizes no payment; work starts only after a human-approved SOW and invoice. Hosted-team and agency/API pricing remain hypotheses.
 
-As of this draft: `[EXTERNAL USERS UNPROVED]`, `[REVENUE UNPROVED]`, and `[EXPENSE TOTAL UNPROVED]`. Final counts must be reconciled to the dated ledgers and primary receipts. Internal developers, automated tests, and local fixture runs must not be counted as external users or Gemini usage.
+As of this draft, every required business-evidence field remains unresolved:
+
+- Reporting method: `[REPORTING CUTOFF UTC UNPROVED]` and `[FX SOURCE AND ROUNDING POLICY UNPROVED]`. August values include only earned or incurred events through the cutoff; projections are excluded.
+- Arms-length earned revenue: `[TOTAL REVENUE USD UNPROVED]`; monthly breakdown: `[MAY 2026 REVENUE USD UNPROVED]`, `[JUNE 2026 REVENUE USD UNPROVED]`, `[JULY 2026 REVENUE USD UNPROVED]`, and `[AUGUST 2026 REVENUE USD UNPROVED]`.
+- Costs excluding marketing and customer acquisition: `[TOTAL COSTS USD UNPROVED]`; description: `[TOTAL COSTS DESCRIPTION UNPROVED]`.
+- Marketing and customer-acquisition spend, including a verified zero when applicable: `[MARKETING AND CUSTOMER ACQUISITION SPEND USD UNPROVED]`.
+- Related-party earned revenue, excluded from the arms-length total: `[RELATED-PARTY REVENUE USD UNPROVED]`.
+- User evidence: `[INDIVIDUAL USER COUNT UNPROVED]`, `[USER TYPE BREAKDOWN UNPROVED]`, and `[CUSTOMER FEEDBACK OR TESTIMONIAL EVIDENCE UNPROVED]`.
+
+Replace a marker only after its value reconciles to the dated ledgers and primary evidence references. Internal developers, automated tests, bots, and local fixture runs must not be counted as external users or Gemini usage.
 
 ## What the demo proves
 

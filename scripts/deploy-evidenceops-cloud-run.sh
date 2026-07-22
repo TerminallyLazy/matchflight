@@ -7,6 +7,7 @@ service="${MATCHFLIGHT_CLOUD_RUN_SERVICE:-matchflight-evidenceops}"
 runtime_service_account="${MATCHFLIGHT_RUNTIME_SERVICE_ACCOUNT:-}"
 gemini_model="${GEMINI_MODEL:-gemini-2.5-flash}"
 public_demo="${MATCHFLIGHT_PUBLIC_DEMO:-false}"
+enable_fixture="${MATCHFLIGHT_ENABLE_EVIDENCEOPS_FIXTURE:-false}"
 evidenceops_secret="${MATCHFLIGHT_EVIDENCEOPS_SECRET:-}"
 
 if [[ -z "$project" ]]; then
@@ -21,6 +22,11 @@ fi
 
 if [[ "$public_demo" != "true" && "$public_demo" != "false" ]]; then
   echo "MATCHFLIGHT_PUBLIC_DEMO must be true or false." >&2
+  exit 2
+fi
+
+if [[ "$enable_fixture" != "true" && "$enable_fixture" != "false" ]]; then
+  echo "MATCHFLIGHT_ENABLE_EVIDENCEOPS_FIXTURE must be true or false." >&2
   exit 2
 fi
 
@@ -41,7 +47,7 @@ gcloud run deploy "$service" \
   --region "$region" \
   --source . \
   --service-account "$runtime_service_account" \
-  --set-env-vars "GOOGLE_CLOUD_PROJECT=${project},GOOGLE_CLOUD_LOCATION=${region},GEMINI_MODEL=${gemini_model}" \
+  --set-env-vars "GOOGLE_CLOUD_PROJECT=${project},GOOGLE_CLOUD_LOCATION=${region},GEMINI_MODEL=${gemini_model},MATCHFLIGHT_ENABLE_EVIDENCEOPS_FIXTURE=${enable_fixture}" \
   --cpu 1 \
   --memory 512Mi \
   --concurrency 20 \

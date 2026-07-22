@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { resolveServeBinding } from "../src/serve-options.js";
+import {
+  resolveOptionalBoolean,
+  resolveServeBinding,
+} from "../src/serve-options.js";
+
+it("accepts only explicit deployment booleans", () => {
+  expect(resolveOptionalBoolean(undefined, "FEATURE_FLAG")).toBe(false);
+  expect(resolveOptionalBoolean("true", "FEATURE_FLAG")).toBe(true);
+  expect(resolveOptionalBoolean("false", "FEATURE_FLAG")).toBe(false);
+  expect(() => resolveOptionalBoolean("1", "FEATURE_FLAG")).toThrow(
+    "FEATURE_FLAG must be true or false",
+  );
+});
 
 describe("resolveServeBinding", () => {
   it("keeps the local server loopback-only by default", () => {

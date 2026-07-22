@@ -353,6 +353,40 @@ describe("EvidenceOps HTTP transport", () => {
     expect(await response.json()).toEqual({ error: "fixture_unavailable" });
   });
 
+  it("reports configured mapper, fixture, and deployment metadata without calling a mapper", async () => {
+    const livePropose = vi.fn(async (): Promise<EvidenceMapProposal> => {
+      throw new Error("health must not call the live mapper");
+    });
+    const fixtureMapper = new FixtureEvidenceMapper();
+    const fixturePropose = vi.spyOn(fixtureMapper, "propose");
+    const running = await startServer({
+      port: 0,
+      evidenceMapper: failingLiveMapper(livePropose),
+      fixtureEvidenceMapper: fixtureMapper,
+      evidenceOpsDeployment: {
+        revision: "matchflight-evidenceops-00007-abc",
+        region: "us-central1",
+      },
+    });
+    closeCallbacks.push(running.close);
+
+    const health = await fetch(`${running.url}/health`).then((response) =>
+      response.json(),
+    );
+
+    expect(health.evidenceOps).toMatchObject({
+      configured: true,
+      liveCallVerified: false,
+      fixtureAvailable: true,
+      deployment: {
+        revision: "matchflight-evidenceops-00007-abc",
+        region: "us-central1",
+      },
+    });
+    expect(livePropose).not.toHaveBeenCalled();
+    expect(fixturePropose).not.toHaveBeenCalled();
+  });
+
   it("uses only the explicitly configured fixture mapper on the fixture endpoint", async () => {
     const running = await startServer({
       port: 0,

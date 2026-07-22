@@ -8,7 +8,10 @@ import {
 } from "./gemini-evidence-mapper.js";
 import { createReplaySummary, formatReplaySummary } from "./replay-summary.js";
 import { startServer } from "./server.js";
-import { resolveServeBinding } from "./serve-options.js";
+import {
+  resolveOptionalBoolean,
+  resolveServeBinding,
+} from "./serve-options.js";
 import { verifyStaticDemoSequence } from "./static-demo-contract.js";
 import { readNdjson, writeReport } from "./storage.js";
 import { TxLineClient } from "./txline-client.js";
@@ -90,6 +93,10 @@ async function main(): Promise<void> {
   if (command === "serve-evidenceops") {
     const { host, port } = resolveServeBinding(args, process.env);
     const fixtureMode = args.includes("--fixture");
+    const enableFixtureEndpoint = resolveOptionalBoolean(
+      process.env.MATCHFLIGHT_ENABLE_EVIDENCEOPS_FIXTURE,
+      "MATCHFLIGHT_ENABLE_EVIDENCEOPS_FIXTURE",
+    );
     const project = process.env.GOOGLE_CLOUD_PROJECT;
     const location = process.env.GOOGLE_CLOUD_LOCATION ?? "us-central1";
     const model = process.env.GEMINI_MODEL ?? "gemini-2.5-flash";
@@ -106,6 +113,19 @@ async function main(): Promise<void> {
       mode: "empty",
       ...(process.env.MATCHFLIGHT_EVIDENCEOPS_TOKEN
         ? { evidenceOpsAccessToken: process.env.MATCHFLIGHT_EVIDENCEOPS_TOKEN }
+        : {}),
+      ...(!fixtureMode && enableFixtureEndpoint
+        ? { fixtureEvidenceMapper: new FixtureEvidenceMapper() }
+        : {}),
+      ...(!fixtureMode
+        ? {
+            evidenceOpsDeployment: {
+              ...(process.env.K_REVISION
+                ? { revision: process.env.K_REVISION }
+                : {}),
+              region: location,
+            },
+          }
         : {}),
       host,
       port,

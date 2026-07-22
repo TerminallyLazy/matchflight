@@ -371,8 +371,25 @@ export async function startServer(
                 provider: options.evidenceMapper.descriptor.provider,
                 mode: options.evidenceMapper.descriptor.mode,
                 model: options.evidenceMapper.descriptor.model,
+                fixtureAvailable: options.fixtureEvidenceMapper !== undefined,
+                ...(options.evidenceOpsDeployment
+                  ? {
+                      deployment: {
+                        ...(options.evidenceOpsDeployment.revision
+                          ? { revision: options.evidenceOpsDeployment.revision }
+                          : {}),
+                        ...(options.evidenceOpsDeployment.region
+                          ? { region: options.evidenceOpsDeployment.region }
+                          : {}),
+                      },
+                    }
+                  : {}),
               }
-            : { configured: false, liveCallVerified: false },
+            : {
+                configured: false,
+                liveCallVerified: false,
+                fixtureAvailable: options.fixtureEvidenceMapper !== undefined,
+              },
         });
         return;
       }

@@ -460,6 +460,13 @@ describe("EvidenceOps validated correction cascade", () => {
     expect(buildCascadeLayers(result)).toEqual([]);
   });
 
+  it("rejects an empty validated result instead of treating it as zero impact", () => {
+    const result = structuredClone(validatedResult);
+    result.outputs = [];
+
+    expect(() => buildCascadeLayers(result)).toThrow(/at least 1 output/i);
+  });
+
   it("rejects an unknown parent clearly", () => {
     const result = structuredClone(validatedResult);
     result.outputs[1].parentOutputIds = ["unknown-output"];

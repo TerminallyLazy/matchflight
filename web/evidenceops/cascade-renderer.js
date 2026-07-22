@@ -25,6 +25,9 @@ function validateOutputs(result) {
   if (!isRecord(result) || !Array.isArray(result.outputs)) {
     throw new TypeError("Validated result outputs must be an array");
   }
+  if (result.outputs.length < 1) {
+    throw new Error("Validated result must contain at least 1 output");
+  }
   if (result.outputs.length > MAX_OUTPUT_COUNT) {
     throw new Error("Validated result must contain at most 12 outputs");
   }
@@ -376,9 +379,6 @@ export function renderCascade(options) {
 
   const layers = buildCascadeLayers(result);
   const { outputs, outputById } = validateOutputs(result);
-  if (outputs.length === 0) {
-    throw new Error("Validated EvidenceOps result must contain an output");
-  }
   validateRenderableOutputText(outputs);
   const diff = createBoundedSourceDiff(
     request.originalSource,

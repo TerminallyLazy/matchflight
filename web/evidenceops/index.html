@@ -15,125 +15,152 @@
       <a class="brand" href="../" aria-label="Sentinel MatchFlight home">
         <span>Sentinel</span> <strong>MatchFlight</strong>
       </a>
-      <p class="runtime"><span class="runtime-dot" aria-hidden="true"></span><span id="runtime-label">Checking EvidenceOps runtime</span></p>
+      <p class="runtime" data-state="checking"><span class="runtime-dot" aria-hidden="true"></span><span id="runtime-label">Checking EvidenceOps runtime</span></p>
       <a class="source-link" href="https://github.com/TerminallyLazy/matchflight">View source</a>
     </header>
 
     <main class="ops-shell">
-      <section id="intake-view">
-        <header class="hero-band">
-          <div>
-            <p class="eyebrow">Gemini-assisted / deterministic enforcement</p>
-            <p class="product-role">Decision integrity for AI-run small businesses</p>
-            <h1>Find every decision a correction should change.</h1>
+      <section id="ready-view" class="experience-view ready-view" aria-labelledby="ready-title">
+        <header class="ready-hero">
+          <div class="ready-hero__copy">
+            <p class="eyebrow">LIVE EVIDENCE CORRECTION</p>
+            <p class="product-role">A judge-first proof of correction-aware AI</p>
+            <h1 id="ready-title">See every AI decision a corrected fact should change.</h1>
+            <p class="hero-copy">Run one bounded renewal example. Gemini or the explicit local fixture proposes a dependency map; MatchFlight validates the graph and retracts every affected decision in causal order.</p>
           </div>
-          <p class="hero-copy">Gemini proposes the evidence map. MatchFlight validates dependencies and retracts downstream outputs when the source changes.</p>
+
+          <div class="sample-proof" aria-label="Renewal correction sample">
+            <p class="sample-proof__label">Preloaded renewal correction</p>
+            <div class="sample-proof__change">
+              <article>
+                <span>Original policy</span>
+                <strong>15% renewal discount</strong>
+              </article>
+              <span class="sample-proof__arrow" aria-hidden="true">→</span>
+              <article>
+                <span>Corrected policy</span>
+                <strong>10% renewal discount</strong>
+              </article>
+            </div>
+            <p class="sample-proof__impact">Check the renewal email, account note, and forecast rollup.</p>
+          </div>
         </header>
 
-        <div class="intake-grid">
-          <section id="editor-view" class="experience-view form-panel" aria-labelledby="editor-title" hidden>
-            <header class="section-heading">
-              <span>Custom workflow / structured</span>
-              <h2 id="editor-title">Try your own correction</h2>
-            </header>
-            <form id="evidence-form" novalidate>
-              <div class="field-row field-row--two">
-                <label>
-                  <span>Workflow name</span>
-                  <input id="workflow-name" maxlength="120" required />
-                </label>
-                <label>
-                  <span>Source key</span>
-                  <input id="source-key" maxlength="128" pattern="[a-zA-Z0-9._:-]+" required />
-                </label>
-              </div>
-              <div class="field-row field-row--two">
-                <label>
-                  <span>Original source</span>
-                  <textarea id="original-source" rows="4" maxlength="10000" required></textarea>
-                </label>
-                <label>
-                  <span>Corrected source</span>
-                  <textarea id="corrected-source" rows="4" maxlength="10000" required></textarea>
-                </label>
-              </div>
-
-              <div class="output-editor-heading">
-                <div>
-                  <span>Downstream outputs</span>
-                  <p>One to twelve bounded candidates.</p>
-                </div>
-                <button id="add-output" class="button button--quiet" type="button">Add output</button>
-              </div>
-              <div id="output-rows" class="output-rows"></div>
-
-              <div class="privacy-note">
-                <strong>Public or sanitized inputs only.</strong>
-                <span>Do not submit credentials, personal data, or confidential material.</span>
-              </div>
-
-              <details class="deployment-capability">
-                <summary>Protected deployment capability</summary>
-                <label>
-                  <span>Bearer token, if the operator enabled one</span>
-                  <input id="access-token" name="accessToken" type="password" autocomplete="off" />
-                </label>
-              </details>
-
-              <p id="editor-status" class="form-status" role="status" aria-live="polite"></p>
-              <div class="form-actions">
-                <button id="run-custom-live" class="button button--primary" type="submit">Run live evidence check</button>
-                <button id="clear-workflow" class="button button--quiet" type="button">Clear workflow</button>
-                <button id="close-editor" class="text-button" type="button">Back to sample</button>
-              </div>
-            </form>
-          </section>
-
-          <aside class="process-panel" aria-labelledby="process-title">
-            <header class="section-heading">
-              <span>Execution boundary / 02</span>
-              <h2 id="process-title">One model proposal. Three hard gates.</h2>
-            </header>
-            <ol class="process-rail">
-              <li>
-                <span class="stage-number">01</span>
-                <div>
-                  <strong>Gemini maps</strong>
-                  <p>Proposes claims and dependencies from the supplied workflow.</p>
-                  <code>proposal only</code>
-                </div>
-              </li>
-              <li>
-                <span class="stage-number">02</span>
-                <div>
-                  <strong>MatchFlight validates</strong>
-                  <p>Rejects invented IDs, missing outputs, unknown parents, and cycles.</p>
-                  <code>fail closed</code>
-                </div>
-              </li>
-              <li>
-                <span class="stage-number">03</span>
-                <div>
-                  <strong>Correction retracts</strong>
-                  <p>Withdraws direct and transitive outputs through deterministic lineage.</p>
-                  <code>receipt emitted</code>
-                </div>
-              </li>
-            </ol>
-            <div class="boundary-note">
-              <span>Outside the model</span>
-              <p>Validation, revision ordering, retraction, and authority constraints are deterministic code paths.</p>
-            </div>
-          </aside>
+        <div class="ready-actions">
+          <button id="run-live-sample" class="button button--primary" type="button" disabled>Run live evidence check</button>
+          <button id="open-editor" class="button button--quiet" type="button" disabled>Build your own workflow</button>
         </div>
+
+        <ul class="trust-strip" aria-label="EvidenceOps trust boundaries">
+          <li><strong>Gemini maps</strong><span>Proposal only</span></li>
+          <li><strong>MatchFlight validates</strong><span>Fails closed</span></li>
+          <li><strong>Correction retracts</strong><span>Deterministic receipt</span></li>
+        </ul>
       </section>
 
-      <section id="result-view" aria-labelledby="result-title" hidden>
+      <section id="running-view" class="experience-view running-view" aria-labelledby="running-title" hidden>
+        <header class="section-heading section-heading--view">
+          <span>Live evidence check / in progress</span>
+          <h2 id="running-title">Following the correction through every hard gate</h2>
+        </header>
+        <p class="running-copy">Stages advance only when the EvidenceOps protocol reports a completed milestone.</p>
+        <ol class="running-stages" aria-label="Evidence check stages">
+          <li id="stage-request" data-state="waiting">
+            <span class="running-stage__number">01</span>
+            <div><strong>Request accepted</strong><span class="running-stage__status">Waiting for request</span></div>
+          </li>
+          <li id="stage-mapper" data-state="waiting">
+            <span class="running-stage__number">02</span>
+            <div><strong>Evidence map proposed</strong><span class="running-stage__status">Waiting for mapper</span></div>
+          </li>
+          <li id="stage-validation" data-state="waiting">
+            <span class="running-stage__number">03</span>
+            <div><strong>Dependency graph validated</strong><span class="running-stage__status">Waiting for validation</span></div>
+          </li>
+          <li id="stage-revision" data-state="waiting">
+            <span class="running-stage__number">04</span>
+            <div><strong>Correction revision applied</strong><span class="running-stage__status">Waiting for revision</span></div>
+          </li>
+        </ol>
+      </section>
+
+      <section id="error-view" class="experience-view error-view" aria-labelledby="error-title" hidden>
+        <p class="eyebrow">EVIDENCE CHECK INTERRUPTED</p>
+        <h2 id="error-title" tabindex="-1">The check did not complete.</h2>
+        <p id="error-message">The EvidenceOps service is unavailable.</p>
+        <p id="error-operation" class="error-operation">Operation: not available</p>
+        <div class="error-actions">
+          <button id="retry-live" class="button button--quiet" type="button">Retry live service</button>
+          <button id="edit-after-error" class="button button--quiet" type="button">Edit workflow</button>
+          <button id="run-fixture-after-error" class="button button--fixture" type="button" hidden>Run explicit local fixture</button>
+        </div>
+        <p class="error-boundary">No request source, access token, or stack trace is shown here.</p>
+      </section>
+
+      <section id="editor-view" class="experience-view form-panel" aria-labelledby="editor-title" hidden>
+        <header class="section-heading">
+          <span>Custom workflow / structured</span>
+          <h2 id="editor-title">Build your own correction workflow</h2>
+        </header>
+        <form id="evidence-form" novalidate>
+          <div class="field-row field-row--two">
+            <label>
+              <span>Workflow name</span>
+              <input id="workflow-name" maxlength="120" required />
+            </label>
+            <label>
+              <span>Source key</span>
+              <input id="source-key" maxlength="128" pattern="[a-zA-Z0-9._:-]+" required />
+            </label>
+          </div>
+          <div class="field-row field-row--two">
+            <label>
+              <span>Original source</span>
+              <textarea id="original-source" rows="4" maxlength="10000" required></textarea>
+            </label>
+            <label>
+              <span>Corrected source</span>
+              <textarea id="corrected-source" rows="4" maxlength="10000" required></textarea>
+            </label>
+          </div>
+
+          <div class="output-editor-heading">
+            <div>
+              <span>Downstream outputs</span>
+              <p>One to twelve bounded candidates.</p>
+            </div>
+            <button id="add-output" class="button button--quiet" type="button">Add output</button>
+          </div>
+          <div id="output-rows" class="output-rows"></div>
+
+          <div class="privacy-note">
+            <strong>Public or sanitized inputs only.</strong>
+            <span>Do not submit credentials, personal data, or confidential material.</span>
+          </div>
+
+          <details class="deployment-capability">
+            <summary>Protected deployment capability</summary>
+            <label>
+              <span>Bearer token, if the operator enabled one</span>
+              <input id="access-token" name="accessToken" type="password" autocomplete="off" />
+            </label>
+          </details>
+
+          <p id="editor-status" class="form-status"></p>
+          <div class="form-actions">
+            <button id="run-custom-live" class="button button--quiet" type="submit">Run live evidence check</button>
+            <button id="clear-workflow" class="button button--quiet" type="button">Clear workflow</button>
+            <button id="close-editor" class="text-button" type="button">Back to sample</button>
+          </div>
+        </form>
+      </section>
+
+      <section id="result-view" class="experience-view" aria-labelledby="result-title" hidden>
         <header class="hero-band hero-band--result">
           <div>
             <p class="eyebrow">EvidenceOps receipt / validated</p>
             <p class="product-role">Deterministic correction enforcement</p>
-            <h1 id="result-title">Evidence check complete.</h1>
+            <h2 id="result-title">Evidence check complete.</h2>
           </div>
           <p class="hero-copy">The mapper proposed the dependency map. MatchFlight validated the links and deterministically withdrew every affected output.</p>
         </header>
@@ -147,7 +174,7 @@
         <section id="cascade-panel" class="cascade-panel" aria-labelledby="cascade-title" hidden>
           <header class="section-heading">
             <span>Validated correction / causal order</span>
-            <h2 id="cascade-title">Every affected decision changes with the source</h2>
+            <h2 id="cascade-title" tabindex="-1">Every affected decision changes with the source</h2>
           </header>
           <div id="source-diff" class="source-diff"></div>
           <div id="cascade-graph" class="cascade-graph" role="img" aria-label="Validated correction dependency graph"></div>
@@ -162,15 +189,9 @@
               <h2 id="lineage-title">Source revision to downstream decisions</h2>
             </header>
             <div class="revision-pair" aria-label="Source revisions">
-              <article>
-                <span>Revision 1 / superseded</span>
-                <strong id="original-digest">—</strong>
-              </article>
+              <article><span>Revision 1 / superseded</span><strong id="original-digest">—</strong></article>
               <span class="revision-arrow" aria-hidden="true">→</span>
-              <article>
-                <span>Revision 2 / current</span>
-                <strong id="corrected-digest">—</strong>
-              </article>
+              <article><span>Revision 2 / current</span><strong id="corrected-digest">—</strong></article>
             </div>
             <ol id="output-lineage" class="output-lineage" aria-label="Validated downstream output lineage"></ol>
           </section>
@@ -181,27 +202,12 @@
               <h2 id="execution-title">Who did what</h2>
             </header>
             <dl class="execution-list">
-              <div>
-                <dt id="mapper-name">Evidence mapper</dt>
-                <dd id="mapper-status">Proposed map</dd>
-              </div>
-              <div>
-                <dt>MatchFlight deterministic core</dt>
-                <dd>Validated + retracted</dd>
-              </div>
-              <div>
-                <dt>Financial authority</dt>
-                <dd>None</dd>
-              </div>
-              <div>
-                <dt>Raw customer text logged</dt>
-                <dd>No</dd>
-              </div>
+              <div><dt id="mapper-name">Evidence mapper</dt><dd id="mapper-status">Proposed map</dd></div>
+              <div><dt>MatchFlight deterministic core</dt><dd>Validated + retracted</dd></div>
+              <div><dt>Financial authority</dt><dd>None</dd></div>
+              <div><dt>Raw customer text logged</dt><dd>No</dd></div>
             </dl>
-            <div class="map-summary">
-              <span>Mapper summary</span>
-              <p id="map-summary">—</p>
-            </div>
+            <div class="map-summary"><span>Mapper summary</span><p id="map-summary">—</p></div>
           </aside>
         </div>
 
@@ -222,8 +228,8 @@
             <pre id="operation-log"><code>Available after a completed check.</code></pre>
           </details>
           <div class="result-actions">
-            <button id="run-another" class="button button--primary" type="button">Run another check</button>
-            <button id="download-receipt" class="button button--quiet" type="button">Download receipt JSON</button>
+            <button id="run-another" class="button button--quiet" type="button">Run another check</button>
+            <a id="download-receipt" class="button button--quiet" aria-disabled="true">Download receipt JSON</a>
             <button id="inspect-log" class="text-button" type="button">Inspect operation metadata</button>
           </div>
         </section>
@@ -233,6 +239,7 @@
         <strong>Data use only.</strong>
         <span>No signing</span><span>No settlement</span><span>No custody</span><span>No financial authority</span>
       </aside>
+      <p id="experience-announcement" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
     </main>
 
     <footer class="ops-footer">

@@ -268,7 +268,77 @@ describe("MatchFlight HTTP surface", () => {
       fetch(`${running.url}/evidenceops/evidenceops.css`),
       fetch(`${running.url}/evidenceops/fonts/B612-Regular.woff2`),
     ]);
-    expect(await page.text()).toContain("Find every decision a correction should change.");
+    const [pageHtml, pageScript] = await Promise.all([page.text(), script.text()]);
+    const count = (value: string, needle: string) => value.split(needle).length - 1;
+
+    expect(pageHtml).toContain('id="ready-view"');
+    expect(pageHtml).toContain('id="running-view"');
+    expect(pageHtml).toContain('id="error-view"');
+    expect(pageHtml).toContain('id="editor-view"');
+    expect(pageHtml).toContain('id="cascade-panel"');
+    expect(pageHtml).toContain('id="experience-announcement"');
+    expect(pageHtml).toContain("See every AI decision a corrected fact should change.");
+    expect(pageHtml).toContain('<script src="./evidenceops.js" type="module"></script>');
+    expect(count(pageHtml, 'class="button button--primary"')).toBe(1);
+    expect(count(pageHtml, 'role="status"')).toBe(1);
+    expect(count(pageHtml, 'aria-live="polite"')).toBe(1);
+
+    for (const id of [
+      "ready-view",
+      "running-view",
+      "error-view",
+      "editor-view",
+      "cascade-panel",
+      "experience-announcement",
+      "run-live-sample",
+      "open-editor",
+      "retry-live",
+      "edit-after-error",
+      "run-fixture-after-error",
+      "stage-request",
+      "stage-mapper",
+      "stage-validation",
+      "stage-revision",
+    ]) {
+      expect(count(pageHtml, `id="${id}"`), `${id} must be unique`).toBe(1);
+    }
+
+    expect(pageHtml).toMatch(
+      /<button[^>]*id="run-live-sample"[^>]*>Run live evidence check<\/button>/,
+    );
+    expect(pageHtml).toMatch(
+      /<button[^>]*id="open-editor"[^>]*>Build your own workflow<\/button>/,
+    );
+    expect(pageHtml).toMatch(/<section[^>]*id="running-view"[^>]*hidden/);
+    expect(pageHtml).toMatch(/<section[^>]*id="error-view"[^>]*hidden/);
+    expect(pageHtml).toContain('id="running-view" class="experience-view running-view" aria-labelledby="running-title" hidden');
+    expect(pageHtml).toContain('id="error-view" class="experience-view error-view" aria-labelledby="error-title" hidden');
+    expect(pageHtml).toContain('<h2 id="error-title" tabindex="-1">');
+    expect(pageHtml).toContain('<h2 id="cascade-title" tabindex="-1">');
+    expect(pageHtml).toContain(
+      '<p id="experience-announcement" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>',
+    );
+    expect(pageHtml).toContain("Gemini maps");
+    expect(pageHtml).toContain("MatchFlight validates");
+    expect(pageHtml).toContain("Correction retracts");
+    expect(pageHtml).toContain("15% renewal discount");
+    expect(pageHtml).toContain("10% renewal discount");
+    expect(pageHtml).toContain('<button id="retry-live" class="button button--quiet" type="button">Retry live service</button>');
+    expect(pageHtml).toContain('<button id="edit-after-error" class="button button--quiet" type="button">Edit workflow</button>');
+    expect(pageHtml).toContain('<button id="run-fixture-after-error" class="button button--fixture" type="button" hidden>Run explicit local fixture</button>');
+    expect(count(pageHtml, 'data-state="waiting"')).toBe(4);
+    expect(pageHtml).toContain("Waiting for request");
+    expect(pageHtml).toContain("Waiting for mapper");
+    expect(pageHtml).toContain("Waiting for validation");
+    expect(pageHtml).toContain("Waiting for revision");
+
+    expect(pageScript).toContain('from "./experience-state.js"');
+    expect(pageScript).toContain('from "./evidenceops-client.js"');
+    expect(pageScript).toContain('from "./workflow-editor.js"');
+    expect(pageScript).toContain('from "./cascade-renderer.js"');
+    expect(pageScript).not.toContain('byId("downstream-outputs")');
+    expect(pageScript).not.toContain("parseOutputs(");
+    expect(pageScript).not.toContain('split("|")');
     expect(page.headers.get("content-security-policy")).toContain("connect-src 'self'");
     expect(script.headers.get("content-type")).toContain("text/javascript");
     expect(styles.headers.get("content-type")).toContain("text/css");

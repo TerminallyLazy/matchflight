@@ -1,35 +1,86 @@
-const sample = {
-  workflowName: "Customer renewal quote",
-  sourceKey: "pricing-policy",
-  originalSource: "Annual plan: $1,200. Renewal discount: 15%.",
-  correctedSource: "Annual plan: $1,200. Renewal discount: 10%.",
-  downstreamOutputs: [
-    "renewal-email | customer-message | quoted 15% discount",
-    "account-note | crm-note | recorded discounted total",
-    "forecast-rollup | forecast | included renewal value",
-  ],
-};
+import {
+  createExperienceState,
+  transitionExperience,
+} from "./experience-state.js";
+import {
+  EvidenceOpsProtocolError,
+  inspectEvidenceOpsRuntime,
+  runEvidenceOpsRequest,
+} from "./evidenceops-client.js";
+import {
+  SAMPLE_WORKFLOW,
+  createRequestFromDraft,
+  createWorkflowEditor,
+} from "./workflow-editor.js";
+import { renderCascade } from "./cascade-renderer.js";
 
-const byId = (id) => {
+const MILESTONES = [
+  {
+    type: "request.accepted",
+    elementId: "stage-request",
+    waiting: "Waiting for request",
+    active: "Receiving request",
+    complete: "Request accepted",
+    announcement: "Request accepted.",
+  },
+  {
+    type: "mapper.completed",
+    elementId: "stage-mapper",
+    waiting: "Waiting for mapper",
+    active: "Mapper in progress",
+    complete: "Mapper completed",
+    announcement: "Evidence mapper completed.",
+  },
+  {
+    type: "graph.validated",
+    elementId: "stage-validation",
+    waiting: "Waiting for validation",
+    active: "Validation in progress",
+    complete: "Graph validated",
+    announcement: "Dependency graph validated.",
+  },
+  {
+    type: "revision.applied",
+    elementId: "stage-revision",
+    waiting: "Waiting for revision",
+    active: "Revision in progress",
+    complete: "Revision applied",
+    announcement: "Correction revision applied.",
+  },
+];
+const MILESTONE_TYPES = new Set(MILESTONES.map(({ type }) => type));
+
+function byId(id) {
   const element = document.getElementById(id);
   if (!element) throw new Error(`Missing EvidenceOps element: ${id}`);
   return element;
-};
+}
 
 const elements = {
-  form: byId("evidence-form"),
-  workflowName: byId("workflow-name"),
-  sourceKey: byId("source-key"),
-  originalSource: byId("original-source"),
-  correctedSource: byId("corrected-source"),
-  downstreamOutputs: byId("downstream-outputs"),
-  accessToken: byId("access-token"),
-  formStatus: byId("form-status"),
-  runCheck: byId("run-check"),
-  loadSample: byId("load-sample"),
-  intakeView: byId("intake-view"),
-  resultView: byId("result-view"),
+  runtime: byId("runtime-label").closest(".runtime"),
   runtimeLabel: byId("runtime-label"),
+  readyView: byId("ready-view"),
+  runningView: byId("running-view"),
+  errorView: byId("error-view"),
+  editorView: byId("editor-view"),
+  resultView: byId("result-view"),
+  runLiveSample: byId("run-live-sample"),
+  openEditor: byId("open-editor"),
+  form: byId("evidence-form"),
+  runCustomLive: byId("run-custom-live"),
+  closeEditor: byId("close-editor"),
+  workflowName: byId("workflow-name"),
+  accessToken: byId("access-token"),
+  errorTitle: byId("error-title"),
+  errorMessage: byId("error-message"),
+  errorOperation: byId("error-operation"),
+  retryLive: byId("retry-live"),
+  editAfterError: byId("edit-after-error"),
+  runFixtureAfterError: byId("run-fixture-after-error"),
+  announcement: byId("experience-announcement"),
+  cascadePanel: byId("cascade-panel"),
+  cascadeTitle: byId("cascade-title"),
+  skipCascade: byId("skip-cascade"),
   retractedCount: byId("retracted-count"),
   workflowResult: byId("workflow-result"),
   originalDigest: byId("original-digest"),
@@ -48,68 +99,221 @@ const elements = {
   runAnother: byId("run-another"),
   downloadReceipt: byId("download-receipt"),
   inspectLog: byId("inspect-log"),
+  stages: new Map(
+    MILESTONES.map((milestone) => [milestone.type, byId(milestone.elementId)]),
+  ),
 };
 
-let latestResult = null;
+let state = createExperienceState();
+let runtime = null;
+let editor = null;
+let currentDraft = structuredClone(SAMPLE_WORKFLOW);
+let lastRequest = null;
+let lastResult = null;
+let runGeneration = 0;
+let activeRun = null;
+let activeCascade = null;
+let cascadeGeneration = 0;
+let receiptUrl = null;
+const healthController = new AbortController();
 
-function setRuntime(state, label) {
-  const runtime = elements.runtimeLabel.closest(".runtime");
-  if (runtime) runtime.dataset.state = state;
+function announce(message) {
+  elements.announcement.textContent = message;
+}
+
+function setRuntimeLabel(label, status) {
   elements.runtimeLabel.textContent = label;
+  if (elements.runtime) elements.runtime.dataset.state = status;
 }
 
-function setFormStatus(message, state = "") {
-  elements.formStatus.textContent = message;
-  elements.formStatus.dataset.state = state;
-}
-
-function loadSample() {
-  elements.workflowName.value = sample.workflowName;
-  elements.sourceKey.value = sample.sourceKey;
-  elements.originalSource.value = sample.originalSource;
-  elements.correctedSource.value = sample.correctedSource;
-  elements.downstreamOutputs.value = sample.downstreamOutputs.join("\n");
-  setFormStatus("Sample workflow loaded.");
-}
-
-function parseOutputs(value) {
-  const lines = value
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean);
-  if (lines.length === 0 || lines.length > 12) {
-    throw new Error("Provide between 1 and 12 downstream outputs.");
+function renderRuntime() {
+  if (
+    (state.view === "cascade" || state.view === "complete") &&
+    lastResult?.mapper?.mode
+  ) {
+    setRuntimeLabel(
+      lastResult.mapper.mode === "vertex-ai"
+        ? "Vertex AI completed"
+        : "Fixture completed",
+      "completed",
+    );
+    return;
   }
-  const outputs = lines.map((line, index) => {
-    const pieces = line.includes("|")
-      ? line.split("|").map((part) => part.trim())
-      : line.split(/\s+[—–]\s+/).map((part) => part.trim());
-    if (pieces.length === 2) {
-      return { outputId: pieces[0], kind: "agent-output", summary: pieces[1] };
-    }
-    if (pieces.length !== 3 || pieces.some((part) => !part)) {
-      throw new Error(`Line ${index + 1} must use: output ID | kind | summary.`);
-    }
-    return { outputId: pieces[0], kind: pieces[1], summary: pieces[2] };
+  if (runtime?.configured === true && runtime.mode === "vertex-ai") {
+    setRuntimeLabel("Vertex AI configured", "configured");
+    return;
+  }
+  if (runtime?.configured === true && runtime.mode === "fixture") {
+    setRuntimeLabel("Fixture configured", "configured");
+    return;
+  }
+  if (state.view === "checking") {
+    setRuntimeLabel("Checking EvidenceOps runtime", "checking");
+    return;
+  }
+  setRuntimeLabel("Live service unavailable", "unavailable");
+}
+
+function configuredMode() {
+  if (runtime?.configured !== true) return null;
+  return runtime.mode === "vertex-ai" || runtime.mode === "fixture"
+    ? runtime.mode
+    : null;
+}
+
+function renderStages() {
+  const complete = new Set(state.completedStages);
+  const activeIndex =
+    state.view === "running" && complete.size > 0 && complete.size < MILESTONES.length
+      ? complete.size
+      : -1;
+
+  MILESTONES.forEach((milestone, index) => {
+    const stage = elements.stages.get(milestone.type);
+    const status = stage.querySelector(".running-stage__status");
+    const stageState = complete.has(milestone.type)
+      ? "complete"
+      : index === activeIndex
+        ? "active"
+        : "waiting";
+    stage.dataset.state = stageState;
+    status.textContent = milestone[stageState];
   });
-  if (new Set(outputs.map(({ outputId }) => outputId)).size !== outputs.length) {
-    throw new Error("Every downstream output ID must be unique.");
+}
+
+function safeOperationId(value) {
+  return typeof value === "string" && /^[a-zA-Z0-9._:-]{1,200}$/.test(value)
+    ? value
+    : null;
+}
+
+function boundedFailure(error) {
+  const operationId = safeOperationId(error?.operationId);
+  let message = "The evidence check could not be completed.";
+
+  if (error instanceof EvidenceOpsProtocolError) {
+    switch (error.reasonCode) {
+      case "MAPPER_UNAVAILABLE":
+        message = "The evidence mapper was unavailable. You can retry or choose an explicit recovery path.";
+        break;
+      case "UNSAFE_PROPOSAL_BLOCKED":
+        message = "MatchFlight rejected the proposed dependency graph before applying a revision.";
+        break;
+      case "REVISION_REJECTED":
+        message = "MatchFlight could not apply the correction revision.";
+        break;
+      default:
+        message = "The EvidenceOps service returned a bounded protocol failure.";
+    }
   }
-  return outputs;
+
+  return new EvidenceOpsProtocolError(
+    message,
+    operationId === null ? {} : { operationId },
+  );
+}
+
+function renderError() {
+  const message =
+    state.error instanceof Error
+      ? state.error.message
+      : "The EvidenceOps service is unavailable.";
+  const operationId =
+    safeOperationId(state.operationId) ?? safeOperationId(state.error?.operationId);
+  elements.errorMessage.textContent = message;
+  elements.errorOperation.textContent = operationId
+    ? `Operation: ${operationId}`
+    : "Operation: not available";
+  elements.retryLive.disabled = lastRequest === null;
+  elements.runFixtureAfterError.hidden = runtime?.fixtureAvailable !== true;
+  elements.runFixtureAfterError.disabled = lastRequest === null;
+}
+
+function renderExperience() {
+  const readyVisible = state.view === "checking" || state.view === "ready";
+  elements.readyView.hidden = !readyVisible;
+  elements.runningView.hidden = state.view !== "running";
+  elements.errorView.hidden = state.view !== "error";
+  elements.editorView.hidden = state.view !== "editing";
+  elements.resultView.hidden = state.view !== "cascade" && state.view !== "complete";
+  elements.cascadePanel.hidden = state.view !== "cascade" && state.view !== "complete";
+  elements.skipCascade.hidden = state.view !== "cascade";
+
+  const mode = configuredMode();
+  elements.runLiveSample.disabled = state.view !== "ready" || mode === null;
+  elements.openEditor.disabled = state.view !== "ready" || mode === null;
+  elements.runCustomLive.disabled = state.view !== "editing" || mode === null;
+  elements.runAnother.disabled = state.view !== "complete";
+
+  renderRuntime();
+  renderStages();
+  if (state.view === "error") renderError();
+}
+
+function replaceEditor(initialDraft) {
+  editor?.destroy();
+  currentDraft = structuredClone(initialDraft);
+  editor = createWorkflowEditor({
+    root: elements.editorView,
+    initialDraft: structuredClone(currentDraft),
+    onChange(draft) {
+      currentDraft = structuredClone(draft);
+    },
+  });
+}
+
+function draftFromRequest(request) {
+  return {
+    workflowName: request.workflowName,
+    sourceKey: request.sourceKey,
+    originalSource: request.originalSource,
+    correctedSource: request.correctedSource,
+    outputs: request.downstreamOutputs.map((output) => ({ ...output })),
+  };
+}
+
+function openWorkflowEditor({ preserveLastRequest = false } = {}) {
+  if (preserveLastRequest && lastRequest !== null) {
+    replaceEditor(draftFromRequest(lastRequest));
+  }
+  elements.accessToken.value = "";
+  state = transitionExperience(state, { type: "OPEN_EDITOR" });
+  renderExperience();
+  announce(
+    preserveLastRequest && lastRequest !== null
+      ? "Workflow editor opened with the last request."
+      : "Custom workflow editor opened.",
+  );
+  elements.workflowName.focus();
+  window.scrollTo({ top: 0, behavior: "auto" });
+}
+
+function revokeReceiptUrl() {
+  if (receiptUrl !== null) {
+    URL.revokeObjectURL(receiptUrl);
+    receiptUrl = null;
+  }
+  elements.downloadReceipt.removeAttribute("href");
+  elements.downloadReceipt.removeAttribute("download");
+  elements.downloadReceipt.setAttribute("aria-disabled", "true");
+}
+
+function replaceReceipt(result) {
+  revokeReceiptUrl();
+  const blob = new Blob([`${JSON.stringify(result, null, 2)}\n`], {
+    type: "application/json",
+  });
+  receiptUrl = URL.createObjectURL(blob);
+  elements.downloadReceipt.href = receiptUrl;
+  elements.downloadReceipt.download = `${result.runId.replace(/[^a-zA-Z0-9._-]/g, "-")}.json`;
+  elements.downloadReceipt.setAttribute("aria-disabled", "false");
 }
 
 function shortDigest(value) {
   return `${value.slice(0, 12)}…${value.slice(-8)}`;
 }
 
-function renderResult(result) {
-  latestResult = result;
-  setRuntime(
-    "ready",
-    result.mapper.mode === "vertex-ai"
-      ? `Vertex AI completed · ${result.mapper.model}`
-      : "Local fixture · deterministic",
-  );
+function renderValidatedResult(result) {
   elements.retractedCount.textContent = String(result.outcome.retractedOutputIds.length);
   elements.workflowResult.textContent = `${result.workflowName} · ${result.sourceKey}`;
   elements.originalDigest.textContent = shortDigest(result.revisions.original.semanticDigest);
@@ -123,21 +327,24 @@ function renderResult(result) {
     item.dataset.status = output.status;
     const copy = document.createElement("div");
     const id = document.createElement("strong");
-    id.textContent = output.outputId;
     const summary = document.createElement("span");
-    summary.textContent = output.summary;
-    copy.append(id, summary);
     const status = document.createElement("code");
+    id.textContent = output.outputId;
+    summary.textContent = output.summary;
     status.textContent = output.status;
+    copy.append(id, summary);
     item.append(copy, status);
     elements.outputLineage.append(item);
   }
 
-  elements.mapperName.textContent =
-    result.mapper.mode === "vertex-ai" ? "Gemini via Vertex AI" : "Local fixture mapper";
+  const vertexCompleted = result.mapper.mode === "vertex-ai";
+  elements.mapperName.textContent = vertexCompleted
+    ? "Gemini via Vertex AI"
+    : "Explicit local fixture mapper";
   elements.mapperName.title = result.mapper.resolvedModelVersion ?? result.mapper.model;
-  elements.mapperStatus.textContent =
-    result.mapper.mode === "vertex-ai" ? "Proposed map" : "Fixture proposed map";
+  elements.mapperStatus.textContent = vertexCompleted
+    ? "Proposed map"
+    : "Fixture proposed map";
   elements.mapSummary.textContent = result.mapSummary;
   elements.receiptDecision.textContent = result.receipt.decision;
   elements.receiptReason.textContent = result.receipt.reasonCodes.join(", ");
@@ -159,110 +366,206 @@ function renderResult(result) {
     2,
   );
   elements.operationDetails.open = false;
-  elements.intakeView.hidden = true;
-  elements.resultView.hidden = false;
-  window.scrollTo({ top: 0, behavior: "auto" });
+  replaceReceipt(result);
 }
 
-async function submitEvidence(event) {
-  event.preventDefault();
-  if (!elements.form.reportValidity()) return;
-  let downstreamOutputs;
-  try {
-    downstreamOutputs = parseOutputs(elements.downstreamOutputs.value);
-  } catch (error) {
-    setFormStatus(error instanceof Error ? error.message : String(error), "error");
-    return;
-  }
+function revealCascade(run, request, result) {
+  lastResult = result;
+  state = transitionExperience(state, { type: "RUN_COMPLETED", result });
+  renderValidatedResult(result);
+  renderExperience();
 
-  const request = {
-    formatVersion: "evidenceops-request/v1",
-    workflowName: elements.workflowName.value.trim(),
-    sourceKey: elements.sourceKey.value.trim(),
-    originalSource: elements.originalSource.value.trim(),
-    correctedSource: elements.correctedSource.value.trim(),
-    downstreamOutputs,
-  };
-  if (request.originalSource === request.correctedSource) {
-    setFormStatus("Corrected source must differ from the original source.", "error");
-    return;
-  }
-
-  elements.runCheck.disabled = true;
-  elements.runCheck.textContent = "Checking evidence…";
-  setFormStatus("Submitting a bounded dependency-map request…");
-  const headers = { "Content-Type": "application/json" };
-  if (elements.accessToken.value) {
-    headers.Authorization = `Bearer ${elements.accessToken.value}`;
-  }
-  try {
-    const response = await fetch("/api/evidenceops", {
-      method: "POST",
-      headers,
-      body: JSON.stringify(request),
-    });
-    const body = await response.json().catch(() => ({ error: "invalid_response" }));
-    if (!response.ok) {
-      throw new Error(body.message ?? `EvidenceOps returned HTTP ${response.status}.`);
-    }
-    renderResult(body);
-    setFormStatus("");
-  } catch (error) {
-    setFormStatus(
-      error instanceof Error ? error.message : "EvidenceOps request failed.",
-      "error",
-    );
-  } finally {
-    elements.runCheck.disabled = false;
-    elements.runCheck.textContent = "Run evidence check";
-  }
-}
-
-function showIntake() {
-  elements.resultView.hidden = true;
-  elements.intakeView.hidden = false;
-  elements.workflowName.focus();
-  window.scrollTo({ top: 0, behavior: "auto" });
-}
-
-function downloadReceipt() {
-  if (!latestResult) return;
-  const blob = new Blob([`${JSON.stringify(latestResult, null, 2)}\n`], {
-    type: "application/json",
+  activeCascade?.cleanup();
+  const generation = run.generation;
+  cascadeGeneration = generation;
+  let finished = false;
+  activeCascade = renderCascade({
+    root: elements.cascadePanel,
+    request,
+    result,
+    reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+    onComplete() {
+      if (
+        finished ||
+        cascadeGeneration !== generation ||
+        state.view !== "cascade"
+      ) {
+        return;
+      }
+      finished = true;
+      state = transitionExperience(state, { type: "CASCADE_FINISHED" });
+      renderExperience();
+      announce("Correction cascade complete. The validated receipt is ready.");
+    },
   });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = `${latestResult.runId}.json`;
-  anchor.click();
-  URL.revokeObjectURL(url);
+  elements.cascadeTitle.focus();
+  window.scrollTo({ top: 0, behavior: "auto" });
 }
 
-async function inspectRuntime() {
+function isCurrentRun(run) {
+  return activeRun === run && !run.controller.signal.aborted;
+}
+
+function receiveMilestone(run, event) {
+  if (!isCurrentRun(run)) return;
+
+  if (event.type === "request.accepted") {
+    if (run.operationId !== null && run.operationId !== event.operationId) return;
+    run.operationId = event.operationId;
+  } else if (run.operationId === null || run.operationId !== event.operationId) {
+    return;
+  }
+
+  if (!MILESTONE_TYPES.has(event.type)) return;
+  if (run.announced.has(event.type)) return;
+  state = transitionExperience(state, {
+    type: "MILESTONE_RECEIVED",
+    event,
+  });
+  run.announced.add(event.type);
+  renderExperience();
+  announce(MILESTONES.find(({ type }) => type === event.type).announcement);
+}
+
+async function runRequest(request, mode) {
+  activeRun?.controller.abort();
+  activeCascade?.cleanup();
+  activeCascade = null;
+  cascadeGeneration = 0;
+  revokeReceiptUrl();
+  lastResult = null;
+  lastRequest = structuredClone(request);
+
+  const run = {
+    generation: ++runGeneration,
+    controller: new AbortController(),
+    operationId: null,
+    announced: new Set(),
+  };
+  activeRun = run;
+  state = transitionExperience(state, { type: "RUN_STARTED", mode });
+  renderExperience();
+  announce("Evidence check started. Waiting for the service to accept the request.");
+  window.scrollTo({ top: 0, behavior: "auto" });
+
+  let token = mode === "vertex-ai" ? elements.accessToken.value : "";
   try {
-    const response = await fetch("/health");
-    if (!response.ok) throw new Error("health unavailable");
-    const health = await response.json();
-    if (!health.evidenceOps?.configured) {
-      setRuntime("unavailable", "EvidenceOps API unavailable");
-      return;
-    }
-    const label = health.evidenceOps.mode === "vertex-ai"
-      ? `Vertex AI configured · ${health.evidenceOps.model}`
-      : "Local fixture · deterministic";
-    setRuntime("ready", label);
-  } catch {
-    setRuntime("unavailable", "EvidenceOps API unavailable");
+    const requestPromise = runEvidenceOpsRequest({
+      request: lastRequest,
+      mode,
+      token,
+      signal: run.controller.signal,
+      onEvent(event) {
+        receiveMilestone(run, event);
+      },
+    });
+    elements.accessToken.value = "";
+    token = "";
+    const result = await requestPromise;
+    if (!isCurrentRun(run)) return;
+    activeRun = null;
+    revealCascade(run, lastRequest, result);
+  } catch (error) {
+    elements.accessToken.value = "";
+    token = "";
+    if (error?.name === "AbortError" || !isCurrentRun(run)) return;
+    activeRun = null;
+    const failure = boundedFailure(error);
+    state = transitionExperience(state, { type: "RUN_FAILED", error: failure });
+    renderExperience();
+    announce("Evidence check failed. Recovery choices are available.");
+    elements.errorTitle.focus();
+    window.scrollTo({ top: 0, behavior: "auto" });
   }
 }
 
-elements.form.addEventListener("submit", submitEvidence);
-elements.loadSample.addEventListener("click", loadSample);
-elements.runAnother.addEventListener("click", showIntake);
-elements.downloadReceipt.addEventListener("click", downloadReceipt);
+function runConfiguredRequest(request) {
+  const mode = configuredMode();
+  if (mode === null) return;
+  void runRequest(request, mode);
+}
+
+elements.runLiveSample.addEventListener("click", () => {
+  runConfiguredRequest(createRequestFromDraft(structuredClone(SAMPLE_WORKFLOW)));
+});
+elements.openEditor.addEventListener("click", () => openWorkflowEditor());
+elements.form.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!editor.reportValidity()) return;
+  runConfiguredRequest(editor.request());
+});
+elements.closeEditor.addEventListener("click", () => {
+  elements.accessToken.value = "";
+  state = transitionExperience(state, { type: "RESET_READY" });
+  renderExperience();
+  announce("Sample workflow ready.");
+  elements.runLiveSample.focus();
+});
+elements.retryLive.addEventListener("click", () => {
+  if (lastRequest !== null) void runRequest(lastRequest, "vertex-ai");
+});
+elements.editAfterError.addEventListener("click", () => {
+  openWorkflowEditor({ preserveLastRequest: true });
+});
+elements.runFixtureAfterError.addEventListener("click", () => {
+  if (runtime?.fixtureAvailable === true && lastRequest !== null) {
+    void runRequest(lastRequest, "fixture");
+  }
+});
+elements.skipCascade.addEventListener("click", () => activeCascade?.finish());
+elements.runAnother.addEventListener("click", () => {
+  activeCascade?.cleanup();
+  activeCascade = null;
+  cascadeGeneration = 0;
+  revokeReceiptUrl();
+  lastRequest = null;
+  lastResult = null;
+  state = transitionExperience(state, { type: "RESET_READY" });
+  renderExperience();
+  announce("Ready for another evidence check.");
+  elements.runLiveSample.focus();
+  window.scrollTo({ top: 0, behavior: "auto" });
+});
+elements.downloadReceipt.addEventListener("click", (event) => {
+  if (receiptUrl === null) event.preventDefault();
+});
 elements.inspectLog.addEventListener("click", () => {
   elements.operationDetails.open = true;
   elements.operationDetails.scrollIntoView({ behavior: "smooth", block: "nearest" });
 });
 
-inspectRuntime();
+window.addEventListener("beforeunload", () => {
+  healthController.abort();
+  activeRun?.controller.abort();
+  activeCascade?.cleanup();
+  editor?.destroy();
+  elements.accessToken.value = "";
+  revokeReceiptUrl();
+});
+
+async function initialize() {
+  replaceEditor(structuredClone(SAMPLE_WORKFLOW));
+  renderExperience();
+  try {
+    runtime = await inspectEvidenceOpsRuntime({ signal: healthController.signal });
+    if (runtime.configured !== true) {
+      state = transitionExperience(state, {
+        type: "HEALTH_UNAVAILABLE",
+        error: new EvidenceOpsProtocolError("The live EvidenceOps service is unavailable."),
+      });
+    } else {
+      state = transitionExperience(state, { type: "HEALTH_READY", runtime });
+    }
+  } catch (error) {
+    if (error?.name === "AbortError") return;
+    runtime = null;
+    state = transitionExperience(state, {
+      type: "HEALTH_UNAVAILABLE",
+      error: new EvidenceOpsProtocolError("The live EvidenceOps service is unavailable."),
+    });
+  }
+  renderExperience();
+  if (state.view === "error") elements.errorTitle.focus();
+}
+
+void initialize();

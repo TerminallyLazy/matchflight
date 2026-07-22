@@ -171,7 +171,13 @@ function failedEvents(request: EvidenceOpsRequest = sampleRequest) {
 type MockRequest = {
   method: string;
   path: string;
-  body: string;
+  rawBody: string;
+  parsedBody: EvidenceOpsRequest;
+  headers: {
+    accept: string | null;
+    contentType: string | null;
+    authorization: string | null;
+  };
 };
 
 type MockRuntime = {
@@ -232,19 +238,31 @@ async function startMockRuntime({
       return;
     }
 
-    const body = await readRequestBody(request);
-    requests.push({ method: request.method ?? "", path, body });
-    const parsed = JSON.parse(body) as EvidenceOpsRequest;
+    const rawBody = await readRequestBody(request);
+    const parsedBody = JSON.parse(rawBody) as EvidenceOpsRequest;
+    requests.push({
+      method: request.method ?? "",
+      path,
+      rawBody,
+      parsedBody,
+      headers: {
+        accept: request.headers.accept ?? null,
+        contentType: request.headers["content-type"] ?? null,
+        authorization: request.headers.authorization ?? null,
+      },
+    });
     if (request.method === "POST" && path === "/api/evidenceops") {
       await writeNdjson(
         response,
-        liveFailure ? failedEvents(parsed) : completedEvents("vertex-ai", parsed),
+        liveFailure
+          ? failedEvents(parsedBody)
+          : completedEvents("vertex-ai", parsedBody),
         intervalMs,
       );
       return;
     }
     if (request.method === "POST" && path === "/api/evidenceops/fixture") {
-      await writeNdjson(response, completedEvents("fixture", parsed), intervalMs);
+      await writeNdjson(response, completedEvents("fixture", parsedBody), intervalMs);
       return;
     }
     response.writeHead(404, { "Content-Type": "application/json" });
@@ -274,6 +292,33 @@ async function routeRuntime(page: Page, runtime: MockRuntime) {
   await page.route(/\/api\/evidenceops\/fixture$/, (route) =>
     route.continue({ url: `${runtime.origin}/api/evidenceops/fixture` }),
   );
+}
+
+function expectExactSubmission({
+  submission,
+  path,
+  request,
+  authorization = null,
+  forbiddenBodyText = [],
+}: {
+  submission: MockRequest;
+  path: "/api/evidenceops" | "/api/evidenceops/fixture";
+  request: EvidenceOpsRequest;
+  authorization?: string | null;
+  forbiddenBodyText?: string[];
+}) {
+  expect(submission.method).toBe("POST");
+  expect(submission.path).toBe(path);
+  expect(submission.parsedBody).toEqual(request);
+  expect(submission.rawBody).toBe(JSON.stringify(request));
+  expect(submission.headers).toEqual({
+    accept: "application/x-ndjson",
+    contentType: "application/json",
+    authorization,
+  });
+  for (const text of forbiddenBodyText) {
+    expect(submission.rawBody).not.toContain(text);
+  }
 }
 
 async function expectWithinViewportWidth(page: Page, selector: string) {
@@ -393,6 +438,12 @@ test("runs the complete guided Vertex path with truthful milestones and authorit
     await expect(page.getByText("Financial authority", { exact: true }).first().locator("..")).toContainText(
       "None",
     );
+    expect(runtime.requests).toHaveLength(1);
+    expectExactSubmission({
+      submission: runtime.requests[0]!,
+      path: "/api/evidenceops",
+      request: sampleRequest,
+    });
     expect(consoleErrors).toEqual([]);
   } finally {
     await runtime.close();
@@ -409,33 +460,63 @@ test("never falls back silently and preserves a custom edit through explicit fix
   await routeRuntime(page, runtime);
 
   try {
+    const accessToken = "browser-test-capability";
+    const expectedRequest: EvidenceOpsRequest = {
+      ...sampleRequest,
+      workflowName: "Custom renewal evidence check",
+      downstreamOutputs: sampleRequest.downstreamOutputs.map((output) => ({ ...output })),
+    };
     await page.goto("./");
     await page.getByRole("button", { name: "Build your own workflow" }).click();
     const workflowName = page.getByLabel("Workflow name");
-    await workflowName.fill("Custom renewal evidence check");
+    await workflowName.fill(expectedRequest.workflowName);
+    await page.getByText("Protected deployment capability", { exact: true }).click();
+    await page.getByLabel("Bearer token, if the operator enabled one").fill(accessToken);
     await page.getByRole("button", { name: "Run live evidence check" }).click();
 
     await expect(page.getByRole("heading", { name: "The check did not complete." })).toBeVisible();
-    expect(runtime.requests.map(({ path }) => path)).toEqual(["/api/evidenceops"]);
+    expect(runtime.requests).toHaveLength(1);
+    expectExactSubmission({
+      submission: runtime.requests[0]!,
+      path: "/api/evidenceops",
+      request: expectedRequest,
+      authorization: `Bearer ${accessToken}`,
+      forbiddenBodyText: [accessToken],
+    });
     await expect(page.getByRole("button", { name: "Run labeled fixture" })).toBeVisible();
 
+    await page.getByRole("button", { name: "Retry live service" }).click();
+    await expect(page.getByRole("heading", { name: "The check did not complete." })).toBeVisible();
+    expect(runtime.requests).toHaveLength(2);
+    expectExactSubmission({
+      submission: runtime.requests[1]!,
+      path: "/api/evidenceops",
+      request: expectedRequest,
+      forbiddenBodyText: [accessToken],
+    });
+
     await page.getByRole("button", { name: "Edit workflow" }).click();
-    await expect(workflowName).toHaveValue("Custom renewal evidence check");
+    await expect(workflowName).toHaveValue(expectedRequest.workflowName);
     await page.getByRole("button", { name: "Run live evidence check" }).click();
     await expect(page.getByRole("heading", { name: "The check did not complete." })).toBeVisible();
-    expect(runtime.requests.map(({ path }) => path)).toEqual([
-      "/api/evidenceops",
-      "/api/evidenceops",
-    ]);
+    expect(runtime.requests).toHaveLength(3);
+    expectExactSubmission({
+      submission: runtime.requests[2]!,
+      path: "/api/evidenceops",
+      request: expectedRequest,
+      forbiddenBodyText: [accessToken],
+    });
 
     await page.getByRole("button", { name: "Run labeled fixture" }).click();
     await expect(page.getByText("Local fixture · deterministic", { exact: true })).toBeVisible();
     await expect(page.getByText("Custom renewal evidence check · pricing-policy", { exact: true })).toBeVisible();
-    expect(runtime.requests.map(({ path }) => path)).toEqual([
-      "/api/evidenceops",
-      "/api/evidenceops",
-      "/api/evidenceops/fixture",
-    ]);
+    expect(runtime.requests).toHaveLength(4);
+    expectExactSubmission({
+      submission: runtime.requests[3]!,
+      path: "/api/evidenceops/fixture",
+      request: expectedRequest,
+      forbiddenBodyText: [accessToken],
+    });
 
     await page.getByRole("button", { name: "Inspect operation metadata" }).click();
     await expect(page.locator("#operation-log")).toContainText('"mode": "fixture"');
@@ -474,7 +555,12 @@ test("does not offer fixture recovery when health disables the fixture endpoint"
     await page.getByRole("button", { name: "Run live evidence check" }).click();
     await expect(page.getByRole("heading", { name: "The check did not complete." })).toBeVisible();
     await expect(page.getByRole("button", { name: "Run labeled fixture" })).toBeHidden();
-    expect(runtime.requests.map(({ path }) => path)).toEqual(["/api/evidenceops"]);
+    expect(runtime.requests).toHaveLength(1);
+    expectExactSubmission({
+      submission: runtime.requests[0]!,
+      path: "/api/evidenceops",
+      request: sampleRequest,
+    });
   } finally {
     await runtime.close();
   }
@@ -549,6 +635,13 @@ test("makes every structured-editor action reachable and operable from the keybo
     await page.keyboard.press("Enter");
     await expect(page.getByLabel("Workflow name")).toBeFocused();
 
+    await page.locator("#close-editor").focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("button", { name: "Run live evidence check" })).toBeVisible();
+    await page.locator("#open-editor").focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByLabel("Workflow name")).toBeFocused();
+
     const reachedIds = new Set<string>();
     const reachedOutputActions = new Set<string>();
     for (let index = 0; index < 80; index += 1) {
@@ -585,6 +678,33 @@ test("makes every structured-editor action reachable and operable from the keybo
     await page.keyboard.press("Tab");
     await expect(page.locator("#access-token")).toBeFocused();
 
+    await page.locator("#add-output").focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByLabel("Output ID")).toHaveCount(4);
+    await expect(page.getByLabel("Kind").last()).toHaveValue("agent-output");
+    await page.getByRole("button", { name: "Remove output" }).last().focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByLabel("Output ID")).toHaveCount(3);
+
+    await page.locator("#clear-workflow").focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByLabel("Workflow name")).toHaveValue("");
+    await expect(page.getByLabel("Output ID")).toHaveCount(1);
+    await page.getByLabel("Workflow name").fill(sampleRequest.workflowName);
+    await page.getByLabel("Source key").fill(sampleRequest.sourceKey);
+    await page.getByLabel("Original source").fill(sampleRequest.originalSource);
+    await page.getByLabel("Corrected source").fill(sampleRequest.correctedSource);
+    await page.getByLabel("Output ID").first().fill(sampleRequest.downstreamOutputs[0]!.outputId);
+    await page.getByLabel("Kind").first().fill(sampleRequest.downstreamOutputs[0]!.kind);
+    await page.getByLabel("Summary").first().fill(sampleRequest.downstreamOutputs[0]!.summary);
+    for (const output of sampleRequest.downstreamOutputs.slice(1)) {
+      await page.locator("#add-output").focus();
+      await page.keyboard.press("Enter");
+      await page.getByLabel("Output ID").last().fill(output.outputId);
+      await page.getByLabel("Kind").last().fill(output.kind);
+      await page.getByLabel("Summary").last().fill(output.summary);
+    }
+
     await page.locator('button[data-output-action="down"]').first().focus();
     await page.keyboard.press("Enter");
     expect(await page.getByLabel("Output ID").evaluateAll((inputs) =>
@@ -594,17 +714,119 @@ test("makes every structured-editor action reachable and operable from the keybo
       "renewal-email",
       "forecast-rollup",
     ]);
+    await page.locator('button[data-output-action="up"]').nth(1).focus();
+    await page.keyboard.press("Enter");
+    expect(await page.getByLabel("Output ID").evaluateAll((inputs) =>
+      inputs.map((input) => (input as HTMLInputElement).value),
+    )).toEqual([
+      "renewal-email",
+      "account-note",
+      "forecast-rollup",
+    ]);
+    await page.locator('button[data-output-action="down"]').first().focus();
+    await page.keyboard.press("Enter");
     await page.locator("#run-custom-live").focus();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("heading", { name: "Evidence check complete." })).toBeVisible();
     expect(runtime.requests).toHaveLength(1);
-    expect(runtime.requests[0]!.path).toBe("/api/evidenceops");
-    const submitted = JSON.parse(runtime.requests[0]!.body) as EvidenceOpsRequest;
-    expect(submitted.downstreamOutputs.map(({ outputId }) => outputId)).toEqual([
-      "account-note",
-      "renewal-email",
-      "forecast-rollup",
-    ]);
+    const expectedRequest: EvidenceOpsRequest = {
+      ...sampleRequest,
+      downstreamOutputs: [
+        { ...sampleRequest.downstreamOutputs[1]! },
+        { ...sampleRequest.downstreamOutputs[0]! },
+        { ...sampleRequest.downstreamOutputs[2]! },
+      ],
+    };
+    expectExactSubmission({
+      submission: runtime.requests[0]!,
+      path: "/api/evidenceops",
+      request: expectedRequest,
+    });
+  } finally {
+    await runtime.close();
+  }
+});
+
+test("operates recovery, cascade, and result actions without a pointer", async ({ page }) => {
+  const runtime = await startMockRuntime({
+    fixtureAvailable: true,
+    liveFailure: true,
+  });
+  await routeRuntime(page, runtime);
+
+  try {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto("./");
+
+    const runSample = page.getByRole("button", { name: "Run live evidence check" });
+    await runSample.focus();
+    await expect(runSample).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("heading", { name: "The check did not complete." })).toBeVisible();
+    expect(runtime.requests).toHaveLength(1);
+
+    const retry = page.getByRole("button", { name: "Retry live service" });
+    await retry.focus();
+    await expect(retry).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect.poll(() => runtime.requests.length).toBe(2);
+    await expect(page.getByRole("heading", { name: "The check did not complete." })).toBeVisible();
+
+    const edit = page.getByRole("button", { name: "Edit workflow" });
+    await edit.focus();
+    await expect(edit).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByLabel("Workflow name")).toBeFocused();
+    await page.locator("#run-custom-live").focus();
+    await page.keyboard.press("Enter");
+    await expect.poll(() => runtime.requests.length).toBe(3);
+    await expect(page.getByRole("heading", { name: "The check did not complete." })).toBeVisible();
+
+    const fixture = page.getByRole("button", { name: "Run labeled fixture" });
+    await expect(fixture).toBeVisible();
+    await fixture.focus();
+    await expect(fixture).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect.poll(() => runtime.requests.length).toBe(4);
+    const showFinal = page.getByRole("button", { name: "Show final state" });
+    await expect(showFinal).toBeVisible();
+    await showFinal.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("heading", { name: "Evidence check complete." })).toBeVisible();
+    await expect(showFinal).toBeHidden();
+
+    const inspect = page.getByRole("button", { name: "Inspect operation metadata" });
+    await inspect.focus();
+    await expect(inspect).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#operation-details")).toHaveAttribute("open", "");
+
+    const downloadPromise = page.waitForEvent("download");
+    const downloadReceipt = page.getByRole("link", { name: "Download receipt JSON" });
+    await downloadReceipt.focus();
+    await expect(downloadReceipt).toBeFocused();
+    await page.keyboard.press("Enter");
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toBe("browser-fixture-run-0001.json");
+
+    const runAnother = page.getByRole("button", { name: "Run another check" });
+    await runAnother.focus();
+    await expect(runAnother).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(runSample).toBeFocused();
+
+    for (const submission of runtime.requests.slice(0, 3)) {
+      expectExactSubmission({
+        submission,
+        path: "/api/evidenceops",
+        request: sampleRequest,
+      });
+    }
+    expectExactSubmission({
+      submission: runtime.requests[3]!,
+      path: "/api/evidenceops/fixture",
+      request: sampleRequest,
+    });
   } finally {
     await runtime.close();
   }

@@ -278,6 +278,105 @@ async function openControllerRenderFailurePage(
   return { browser, page };
 }
 
+type ControllerMode = "vertex-ai" | "fixture";
+
+function controllerMilestoneHarness(mode: ControllerMode): string {
+  const events = structuredClone(successfulEvents);
+  const mapper = mode === "vertex-ai"
+    ? {
+        provider: "google-vertex-ai",
+        mode: "vertex-ai",
+        model: "gemini-2.5-flash",
+        resolvedModelVersion: "gemini-2.5-flash-001",
+      }
+    : {
+        provider: "local-fixture",
+        mode: "fixture",
+        model: "deterministic-sample-v1",
+        resolvedModelVersion: "deterministic-sample-v1",
+      };
+  events[1]!.mapper = mapper;
+  events[4]!.result.mapper = {
+    ...events[4]!.result.mapper,
+    ...mapper,
+  };
+
+  const encodedEvents = Buffer.from(JSON.stringify(events)).toString("base64");
+  const path = mode === "vertex-ai"
+    ? "/api/evidenceops"
+    : "/api/evidenceops/fixture";
+  const bootstrap = `
+    <script>
+      window.matchMedia = () => ({ matches: true });
+      const controllerEvents = JSON.parse(atob("${encodedEvents}"));
+      const encoder = new TextEncoder();
+      let streamController = null;
+      let nextEvent = 0;
+      window.releaseControllerEvent = () => {
+        if (streamController === null || nextEvent >= controllerEvents.length) {
+          return false;
+        }
+        streamController.enqueue(
+          encoder.encode(JSON.stringify(controllerEvents[nextEvent]) + "\\n"),
+        );
+        nextEvent += 1;
+        if (nextEvent === controllerEvents.length) streamController.close();
+        return true;
+      };
+      window.fetch = async (requestedPath) => {
+        if (String(requestedPath) === "/health") {
+          return new Response(JSON.stringify({
+            status: "ok",
+            evidenceOps: {
+              configured: true,
+              liveCallVerified: false,
+              fixtureAvailable: true,
+              provider: "${mapper.provider}",
+              mode: "${mode}",
+              model: "${mapper.model}",
+            },
+          }), { headers: { "Content-Type": "application/json" } });
+        }
+        if (String(requestedPath) === "${path}") {
+          return new Response(new ReadableStream({
+            start(controller) {
+              streamController = controller;
+              window.controllerStreamReady = true;
+            },
+          }), { headers: { "Content-Type": "application/x-ndjson" } });
+        }
+        return new Response(JSON.stringify({ error: "not_found" }), {
+          status: 404,
+          headers: { "Content-Type": "application/json" },
+        });
+      };
+    </script>
+    <script type="module" src="${evidenceOpsControllerModuleUrl}"></script>
+  `;
+
+  return evidenceOpsPageHtml
+    .replace(/\s*<meta http-equiv="Content-Security-Policy"[^>]*\/>/, "")
+    .replace(
+      '<link rel="stylesheet" href="./evidenceops.css" />',
+      `<style>${evidenceOpsStyles}</style>`,
+    )
+    .replace(
+      '<script src="./evidenceops.js" type="module"></script>',
+      bootstrap,
+    );
+}
+
+async function openControllerMilestonePage(mode: ControllerMode) {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+  await page.setContent(controllerMilestoneHarness(mode), { waitUntil: "load" });
+  await page.waitForFunction(() => {
+    const button = document.getElementById("run-live-sample");
+    return button instanceof HTMLButtonElement && !button.disabled;
+  });
+  return { browser, page };
+}
+
 const {
   createExperienceState,
   transitionExperience,
@@ -1373,6 +1472,76 @@ describe("EvidenceOps guided controller render failures", () => {
         expect(pageErrors.join("\n")).not.toMatch(
           /private receipt URL failure|private cascade render failure/i,
         );
+        expect(pageErrors).toEqual([]);
+      } finally {
+        await browser.close();
+      }
+    },
+  );
+});
+
+describe("EvidenceOps guided controller milestone copy", () => {
+  it.each([
+    { mode: "vertex-ai" as const, mapperCopy: "Gemini mapping completed" },
+    { mode: "fixture" as const, mapperCopy: "Fixture mapping completed" },
+  ])(
+    "renders truthful completed stages for a $mode run",
+    async ({ mode, mapperCopy }) => {
+      const { browser, page } = await openControllerMilestonePage(mode);
+      const pageErrors: string[] = [];
+      page.on("pageerror", (error) => pageErrors.push(error.message));
+
+      const releaseEvent = async () => {
+        const released = await page.evaluate(() => {
+          const release = Reflect.get(window, "releaseControllerEvent");
+          return typeof release === "function" && release();
+        });
+        expect(released).toBe(true);
+      };
+      const expectCompletedStage = async (id: string, copy: string) => {
+        await page.waitForFunction(
+          (stageId) => document.getElementById(stageId)?.dataset.state === "complete",
+          id,
+        );
+        expect(
+          await page.locator(`#${id} .running-stage__status`).textContent(),
+        ).toBe(copy);
+      };
+
+      try {
+        await page.locator("#run-live-sample").click();
+        await page.waitForFunction(
+          () => Reflect.get(window, "controllerStreamReady") === true,
+        );
+
+        await releaseEvent();
+        await expectCompletedStage("stage-request", "Request accepted");
+
+        await releaseEvent();
+        await expectCompletedStage("stage-mapper", mapperCopy);
+        expect(await page.locator("#experience-announcement").textContent()).toBe(
+          `${mapperCopy}.`,
+        );
+
+        await releaseEvent();
+        await expectCompletedStage("stage-validation", "Graph validation completed");
+        expect(await page.locator("#experience-announcement").textContent()).toBe(
+          "Graph validation completed.",
+        );
+
+        await releaseEvent();
+        await expectCompletedStage("stage-revision", "Source revision applied");
+        expect(await page.locator("#experience-announcement").textContent()).toBe(
+          "Source revision applied.",
+        );
+        expect(await page.locator("#running-view").getAttribute("hidden")).toBeNull();
+
+        await releaseEvent();
+        await page.waitForFunction(() => {
+          const running = document.getElementById("running-view");
+          const result = document.getElementById("result-view");
+          return running?.hidden === true && result?.hidden === false;
+        });
         expect(pageErrors).toEqual([]);
       } finally {
         await browser.close();

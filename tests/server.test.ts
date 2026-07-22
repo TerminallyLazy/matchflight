@@ -325,7 +325,7 @@ describe("MatchFlight HTTP surface", () => {
     expect(pageHtml).toContain("10% renewal discount");
     expect(pageHtml).toContain('<button id="retry-live" class="button button--quiet" type="button">Retry live service</button>');
     expect(pageHtml).toContain('<button id="edit-after-error" class="button button--quiet" type="button">Edit workflow</button>');
-    expect(pageHtml).toContain('<button id="run-fixture-after-error" class="button button--fixture" type="button" hidden>Run explicit local fixture</button>');
+    expect(pageHtml).toContain('<button id="run-fixture-after-error" class="button button--fixture" type="button" hidden>Run labeled fixture</button>');
     expect(count(pageHtml, 'data-state="waiting"')).toBe(4);
     expect(pageHtml).toContain("Waiting for request");
     expect(pageHtml).toContain("Waiting for mapper");

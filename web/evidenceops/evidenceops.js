@@ -14,6 +14,16 @@ import {
 } from "./workflow-editor.js";
 import { renderCascade } from "./cascade-renderer.js";
 
+function mapperCompletion(mode) {
+  return mode === "fixture"
+    ? "Fixture mapping completed"
+    : "Gemini mapping completed";
+}
+
+function milestoneCopy(copy, mode) {
+  return typeof copy === "function" ? copy(mode) : copy;
+}
+
 const MILESTONES = [
   {
     type: "request.accepted",
@@ -28,24 +38,24 @@ const MILESTONES = [
     elementId: "stage-mapper",
     waiting: "Waiting for mapper",
     active: "Mapper in progress",
-    complete: "Mapper completed",
-    announcement: "Evidence mapper completed.",
+    complete: mapperCompletion,
+    announcement: (mode) => `${mapperCompletion(mode)}.`,
   },
   {
     type: "graph.validated",
     elementId: "stage-validation",
     waiting: "Waiting for validation",
     active: "Validation in progress",
-    complete: "Graph validated",
-    announcement: "Dependency graph validated.",
+    complete: "Graph validation completed",
+    announcement: "Graph validation completed.",
   },
   {
     type: "revision.applied",
     elementId: "stage-revision",
     waiting: "Waiting for revision",
     active: "Revision in progress",
-    complete: "Revision applied",
-    announcement: "Correction revision applied.",
+    complete: "Source revision applied",
+    announcement: "Source revision applied.",
   },
 ];
 const MILESTONE_TYPES = new Set(MILESTONES.map(({ type }) => type));
@@ -177,7 +187,7 @@ function renderStages() {
         ? "active"
         : "waiting";
     stage.dataset.state = stageState;
-    status.textContent = milestone[stageState];
+    status.textContent = milestoneCopy(milestone[stageState], state.mode);
   });
 }
 
@@ -424,7 +434,8 @@ function receiveMilestone(run, event) {
   });
   run.announced.add(event.type);
   renderExperience();
-  announce(MILESTONES.find(({ type }) => type === event.type).announcement);
+  const milestone = MILESTONES.find(({ type }) => type === event.type);
+  announce(milestoneCopy(milestone.announcement, state.mode));
 }
 
 async function runRequest(request, mode) {

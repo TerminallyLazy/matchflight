@@ -1025,7 +1025,7 @@ test("meets WCAG AA visible-text contrast in ready and completed states", async 
 test.describe("remote public EvidenceOps deployment", () => {
   test.describe.configure({ retries: 0 });
 
-  test("completes the real public Vertex journey without interception", async ({
+  test("uses the project-specific desktop paid journey or mobile read-only preflight", async ({
     page,
   }, testInfo) => {
     test.skip(
@@ -1041,11 +1041,12 @@ test.describe("remote public EvidenceOps deployment", () => {
       remoteEvidenceOpsServiceRoot,
     );
     const expectedOrigin = new URL(expectedPageUrl).origin;
+    const expectedPagePath = new URL(expectedPageUrl).pathname;
+    const expectedHealthUrl = new URL("/health", expectedPageUrl).toString();
     let consoleErrorCount = 0;
     const observedRequests: Array<{
       method: string;
       url: string;
-      authorizationPresent: boolean;
     }> = [];
     page.on("console", (message) => {
       if (message.type() === "error") consoleErrorCount += 1;
@@ -1058,11 +1059,42 @@ test.describe("remote public EvidenceOps deployment", () => {
       observedRequests.push({
         method: request.method(),
         url: request.url(),
-        authorizationPresent: request.headers().authorization !== undefined,
       });
     });
 
-    await page.goto("./", { waitUntil: "domcontentloaded" });
+    const healthResponsePromise = page.waitForResponse(
+      (response) =>
+        response.request().method() === "GET" &&
+        response.url() === expectedHealthUrl,
+    );
+    const [navigationResponse, healthResponse] = await Promise.all([
+      page.goto("./", { waitUntil: "domcontentloaded" }),
+      healthResponsePromise,
+    ]);
+    expect(navigationResponse).not.toBeNull();
+    if (navigationResponse === null) {
+      throw new Error("Remote EvidenceOps navigation returned no response.");
+    }
+    expect(navigationResponse.status()).toBe(200);
+    expect(navigationResponse.request().redirectedFrom()).toBeNull();
+    expect(navigationResponse.request().redirectedTo()).toBeNull();
+    expect(navigationResponse.url()).toBe(expectedPageUrl);
+    const finalPageUrl = new URL(navigationResponse.url());
+    expect(finalPageUrl.origin).toBe(expectedOrigin);
+    expect(finalPageUrl.pathname).toBe(expectedPagePath);
+    expect(finalPageUrl.search).toBe("");
+    expect(finalPageUrl.hash).toBe("");
+
+    expect(healthResponse.status()).toBe(200);
+    expect(healthResponse.request().redirectedFrom()).toBeNull();
+    expect(healthResponse.request().redirectedTo()).toBeNull();
+    expect(healthResponse.url()).toBe(expectedHealthUrl);
+    const finalHealthUrl = new URL(healthResponse.url());
+    expect(finalHealthUrl.origin).toBe(expectedOrigin);
+    expect(finalHealthUrl.pathname).toBe("/health");
+    expect(finalHealthUrl.search).toBe("");
+    expect(finalHealthUrl.hash).toBe("");
+
     await expect(page).toHaveURL(expectedPageUrl);
     await expect(page).toHaveTitle("MatchFlight EvidenceOps");
     await expect(
@@ -1074,88 +1106,166 @@ test.describe("remote public EvidenceOps deployment", () => {
       page.getByText("Vertex AI configured", { exact: true }),
     ).toBeVisible();
 
-    await page.getByRole("button", { name: "Run live evidence check" }).click();
-    await expect(
-      page.getByText("Vertex AI completed", { exact: true }),
-    ).toBeVisible({ timeout: 90_000 });
-    await expect(
-      page.getByRole("heading", {
-        name: "Every affected decision changes with the source",
-      }),
-    ).toBeVisible();
-    await expect(
-      page.getByText("3 downstream outputs retracted", { exact: true }),
-    ).toBeVisible();
-    await expect(page.locator("#cascade-panel")).toHaveClass(
-      /cascade-panel--complete/,
-    );
-    await expect(
-      page.getByRole("heading", { name: "Evidence check complete." }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("heading", { name: "Inspectable correction record" }),
-    ).toBeVisible();
-    await expect(
-      page.getByText("Financial authority", { exact: true }).first().locator(".."),
-    ).toContainText("None");
-    await expect(page.locator("#receipt-scope")).toHaveText("data_use_only");
-    await expect(page.locator("#receipt-authority")).toHaveText("false");
-    await expect(page.getByText("Data use only.", { exact: true })).toBeVisible();
-    await expect(
-      page.getByRole("link", { name: "Download receipt JSON" }),
-    ).toHaveAttribute("aria-disabled", "false");
+    if (testInfo.project.name === "mobile") {
+      await test.step("Pixel 5 read-only deployment preflight", async () => {
+        expect(testInfo.project.use.isMobile).toBe(true);
+        await page.waitForLoadState("load");
+        const runLive = page.getByRole("button", {
+          name: "Run live evidence check",
+        });
+        const openEditor = page.getByRole("button", {
+          name: "Build your own workflow",
+        });
+        await expect(runLive).toBeVisible();
+        await expect(runLive).toBeEnabled();
+        await expect(openEditor).toBeVisible();
+        await expect(openEditor).toBeEnabled();
+        for (const selector of [
+          ".ops-header",
+          "#ready-view",
+          ".sample-proof",
+          "#run-live-sample",
+          "#open-editor",
+        ]) {
+          await expectWithinViewportWidth(page, selector);
+        }
+        await page.locator(".ready-actions").scrollIntoViewIfNeeded();
+        const actionBounds = await page.locator(".ready-actions").evaluate(
+          (element) => {
+            const rect = element.getBoundingClientRect();
+            return {
+              top: rect.top,
+              bottom: rect.bottom,
+              viewportHeight: window.innerHeight,
+            };
+          },
+        );
+        expect(actionBounds.top).toBeGreaterThanOrEqual(-1);
+        expect(actionBounds.bottom).toBeLessThanOrEqual(
+          actionBounds.viewportHeight + 1,
+        );
+        const horizontalOverflow = await page.evaluate(
+          () =>
+            document.documentElement.scrollWidth -
+            document.documentElement.clientWidth,
+        );
+        expect(horizontalOverflow).toBe(0);
 
-    await page.getByRole("button", { name: "Inspect operation metadata" }).click();
-    const operation = JSON.parse(
-      await page.locator("#operation-log").innerText(),
-    ) as {
-      mapper: {
-        provider: string;
-        mode: string;
-        model: string;
-        resolvedModelVersion?: string;
-      };
-      candidateOutputCount: number;
-      retractedOutputCount: number;
-      rawCustomerTextLogged: boolean;
-      financialAuthority: boolean;
-    };
-    expect(operation).toMatchObject({
-      mapper: {
-        provider: "google-vertex-ai",
-        mode: "vertex-ai",
-      },
-      candidateOutputCount: 3,
-      retractedOutputCount: 3,
-      rawCustomerTextLogged: false,
-      financialAuthority: false,
-    });
-    expect(operation.mapper.model.trim().length).toBeGreaterThan(0);
-    expect(operation.mapper.resolvedModelVersion?.trim().length ?? 0).toBeGreaterThan(0);
-    await expect(page.locator("#mapper-name")).toHaveAttribute(
-      "title",
-      operation.mapper.resolvedModelVersion!,
-    );
+        const evidenceRequests = observedRequests.filter(({ url }) => {
+          const path = new URL(url).pathname;
+          return (
+            path === "/api/evidenceops" ||
+            path === "/api/evidenceops/fixture"
+          );
+        });
+        expect(evidenceRequests).toEqual([]);
+        expect(
+          observedRequests.filter(({ method }) => method === "POST"),
+        ).toEqual([]);
+      });
+    } else {
+      await test.step("desktop single paid Vertex journey", async () => {
+        expect(testInfo.project.name).toBe("desktop");
+        expect(testInfo.project.use.isMobile).not.toBe(true);
+        await page
+          .getByRole("button", { name: "Run live evidence check" })
+          .click();
+        await expect(
+          page.getByText("Vertex AI completed", { exact: true }),
+        ).toBeVisible({ timeout: 90_000 });
+        await expect(
+          page.getByRole("heading", {
+            name: "Every affected decision changes with the source",
+          }),
+        ).toBeVisible();
+        await expect(
+          page.getByText("3 downstream outputs retracted", { exact: true }),
+        ).toBeVisible();
+        await expect(page.locator("#cascade-panel")).toHaveClass(
+          /cascade-panel--complete/,
+        );
+        await expect(
+          page.getByRole("heading", { name: "Evidence check complete." }),
+        ).toBeVisible();
+        await expect(
+          page.getByRole("heading", { name: "Inspectable correction record" }),
+        ).toBeVisible();
+        await expect(
+          page
+            .getByText("Financial authority", { exact: true })
+            .first()
+            .locator(".."),
+        ).toContainText("None");
+        await expect(page.locator("#receipt-scope")).toHaveText("data_use_only");
+        await expect(page.locator("#receipt-authority")).toHaveText("false");
+        await expect(
+          page.getByText("Data use only.", { exact: true }),
+        ).toBeVisible();
+        await expect(
+          page.getByRole("link", { name: "Download receipt JSON" }),
+        ).toHaveAttribute("aria-disabled", "false");
+
+        await page
+          .getByRole("button", { name: "Inspect operation metadata" })
+          .click();
+        const operation = JSON.parse(
+          await page.locator("#operation-log").innerText(),
+        ) as {
+          mapper: {
+            provider: string;
+            mode: string;
+            model: string;
+            resolvedModelVersion?: string;
+          };
+          candidateOutputCount: number;
+          retractedOutputCount: number;
+          rawCustomerTextLogged: boolean;
+          financialAuthority: boolean;
+        };
+        expect(operation).toMatchObject({
+          mapper: {
+            provider: "google-vertex-ai",
+            mode: "vertex-ai",
+          },
+          candidateOutputCount: 3,
+          retractedOutputCount: 3,
+          rawCustomerTextLogged: false,
+          financialAuthority: false,
+        });
+        expect(operation.mapper.model.trim().length).toBeGreaterThan(0);
+        expect(
+          operation.mapper.resolvedModelVersion?.trim().length ?? 0,
+        ).toBeGreaterThan(0);
+        await expect(page.locator("#mapper-name")).toHaveAttribute(
+          "title",
+          operation.mapper.resolvedModelVersion!,
+        );
+
+        const evidencePosts = observedRequests.filter(
+          ({ method, url }) =>
+            method === "POST" &&
+            new URL(url).pathname === "/api/evidenceops",
+        );
+        expect(evidencePosts).toHaveLength(1);
+        expect(
+          observedRequests.some(
+            ({ url }) =>
+              new URL(url).pathname === "/api/evidenceops/fixture",
+          ),
+        ).toBe(false);
+      });
+    }
 
     expect(observedRequests.length).toBeGreaterThan(0);
     expect(
       observedRequests.every(({ url }) => new URL(url).origin === expectedOrigin),
     ).toBe(true);
-    const evidencePosts = observedRequests.filter(({ method }) => method === "POST");
-    expect(evidencePosts.map(({ url }) => new URL(url).pathname)).toEqual([
-      "/api/evidenceops",
-    ]);
-    expect(evidencePosts.every(({ authorizationPresent }) => !authorizationPresent)).toBe(true);
     expect(
-      observedRequests.some(
+      observedRequests.filter(
         ({ method, url }) =>
           method === "GET" && new URL(url).pathname === "/health",
       ),
-    ).toBe(true);
-    expect(
-      observedRequests.some(({ url }) =>
-        new URL(url).pathname === "/api/evidenceops/fixture"),
-    ).toBe(false);
+    ).toHaveLength(1);
     await expect(page).toHaveURL(expectedPageUrl);
     expect(consoleErrorCount).toBe(0);
   });

@@ -12,14 +12,43 @@ import {
   EvidenceOpsRejectedError,
   runEvidenceOps,
 } from "./evidence-ops.js";
-import type {
-  EvidenceMapper,
-  EvidenceOpsOperationLog,
+import {
+  EvidenceOpsRequestSchema,
+  type EvidenceOpsRequest,
+  type EvidenceMapper,
+  type EvidenceOpsOperationLog,
 } from "./evidence-ops-contracts.js";
+import {
+  createEvidenceOpsEventFactory,
+  type EvidenceOpsEventInput,
+  type EvidenceOpsFailureStage,
+  type EvidenceOpsMilestone,
+} from "./evidence-ops-events.js";
 import { projectPredictionResolution } from "./prediction-resolution.js";
 import { parseNdjson } from "./storage.js";
 
 const MAX_REQUEST_BYTES = 1_048_576;
+
+interface StartServerOptions {
+  inputPath?: string;
+  port?: number;
+  host?: string;
+  publicDir?: string;
+  evidenceOpsPublicDir?: string;
+  engine?: MatchFlightEngine;
+  mode?: "empty" | "synthetic-replay" | "txline-live";
+  stepMs?: number;
+  writeToken?: string;
+  evidenceMapper?: EvidenceMapper;
+  fixtureEvidenceMapper?: EvidenceMapper;
+  evidenceOpsAccessToken?: string;
+  evidenceOpsLogger?: (record: EvidenceOpsOperationLog) => void;
+  evidenceOpsOperationIdFactory?: () => string;
+  evidenceOpsDeployment?: {
+    revision?: string;
+    region?: string;
+  };
+}
 
 function hasWriteCapability(request: IncomingMessage, expectedToken: string): boolean {
   const expected = Buffer.from(`Bearer ${expectedToken}`, "utf8");
@@ -35,6 +64,13 @@ function isSameHostOrigin(request: IncomingMessage): boolean {
   } catch {
     return false;
   }
+}
+
+function wantsEvidenceOpsStream(request: IncomingMessage): boolean {
+  return (request.headers.accept ?? "")
+    .split(",")
+    .map((value) => value.split(";", 1)[0]!.trim().toLowerCase())
+    .includes("application/x-ndjson");
 }
 
 function json(response: ServerResponse, status: number, value: unknown): void {
@@ -58,6 +94,219 @@ async function readBody(request: IncomingMessage): Promise<unknown> {
     chunks.push(buffer);
   }
   return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
+}
+
+function evidenceOpsCandidateOutputCount(input: unknown): number {
+  return typeof input === "object" &&
+    input !== null &&
+    Array.isArray((input as { downstreamOutputs?: unknown }).downstreamOutputs)
+    ? (input as { downstreamOutputs: unknown[] }).downstreamOutputs.length
+    : 0;
+}
+
+function writeEvidenceOpsOperationLog(
+  options: StartServerOptions,
+  record: EvidenceOpsOperationLog,
+): void {
+  try {
+    (options.evidenceOpsLogger ?? ((entry) => console.info(JSON.stringify(entry))))(record);
+  } catch {
+    console.error("EvidenceOps operation logger failed");
+  }
+}
+
+function classifyEvidenceOpsFailure(
+  error: unknown,
+  failedStage: EvidenceOpsFailureStage,
+  mapper: EvidenceMapper,
+): Extract<EvidenceOpsEventInput, { type: "run.failed" }> {
+  if (failedStage === "mapper") {
+    return {
+      type: "run.failed",
+      failedStage,
+      reasonCode: "MAPPER_UNAVAILABLE",
+      retryable: true,
+      mapper: mapper.descriptor,
+    };
+  }
+  if (
+    failedStage === "graph_validation" &&
+    error instanceof EvidenceOpsRejectedError
+  ) {
+    return {
+      type: "run.failed",
+      failedStage,
+      reasonCode: "UNSAFE_PROPOSAL_BLOCKED",
+      retryable: false,
+      mapper: mapper.descriptor,
+    };
+  }
+  if (failedStage === "revision") {
+    return {
+      type: "run.failed",
+      failedStage,
+      reasonCode: "REVISION_REJECTED",
+      retryable: false,
+      mapper: mapper.descriptor,
+    };
+  }
+  return {
+    type: "run.failed",
+    failedStage,
+    reasonCode: "UNEXPECTED_FAILURE",
+    retryable: false,
+    mapper: mapper.descriptor,
+  };
+}
+
+async function executeEvidenceOpsRequest(
+  response: ServerResponse,
+  request: EvidenceOpsRequest,
+  mapper: EvidenceMapper,
+  options: StartServerOptions,
+  startedAt: number,
+  requestDigest: string,
+  stream: boolean,
+): Promise<void> {
+  const operationId =
+    options.evidenceOpsOperationIdFactory?.() ??
+    `evidenceops-operation-${randomUUID()}`;
+  const nextEvent = createEvidenceOpsEventFactory({ operationId });
+  let streamStarted = false;
+  const emit = (input: EvidenceOpsEventInput): void => {
+    const event = nextEvent(input);
+    if (!stream) return;
+    if (!streamStarted) {
+      response.writeHead(200, {
+        "Content-Type": "application/x-ndjson; charset=utf-8",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+      });
+      streamStarted = true;
+    }
+    response.write(`${JSON.stringify(event)}\n`);
+  };
+
+  let failedStage: EvidenceOpsFailureStage = "mapper";
+  const onMilestone = (milestone: EvidenceOpsMilestone) => {
+    emit(milestone);
+    if (milestone.type === "mapper.completed") failedStage = "graph_validation";
+    if (milestone.type === "graph.validated") failedStage = "revision";
+  };
+
+  emit({
+    type: "request.accepted",
+    candidateOutputCount: request.downstreamOutputs.length,
+  });
+  try {
+    const result = await runEvidenceOps(request, { mapper, onMilestone });
+    emit({ type: "run.completed", result });
+    writeEvidenceOpsOperationLog(options, createEvidenceOpsOperationLog({
+      event: "evidenceops.completed",
+      runId: result.runId,
+      requestDigest,
+      mapper: mapper.descriptor,
+      candidateOutputCount: request.downstreamOutputs.length,
+      durationMs: Date.now() - startedAt,
+      result,
+    }));
+    if (stream) {
+      response.end();
+      return;
+    }
+    json(response, 200, result);
+  } catch (error) {
+    emit(classifyEvidenceOpsFailure(error, failedStage, mapper));
+    writeEvidenceOpsOperationLog(options, createEvidenceOpsOperationLog({
+      event: "evidenceops.failed",
+      runId: operationId,
+      requestDigest,
+      mapper: mapper.descriptor,
+      candidateOutputCount: request.downstreamOutputs.length,
+      durationMs: Date.now() - startedAt,
+      error,
+    }));
+    if (stream) {
+      response.end();
+      return;
+    }
+    const rejected =
+      error instanceof EvidenceOpsRejectedError || error instanceof ZodError;
+    json(response, rejected ? 422 : 502, {
+      error: rejected ? "evidenceops_rejected" : "evidence_mapper_unavailable",
+      message: rejected
+        ? "The request or proposed dependency map did not pass deterministic validation."
+        : "The evidence mapper did not complete; no retraction was performed.",
+      runId: operationId,
+    });
+  }
+}
+
+async function handleEvidenceOpsRequest(
+  request: IncomingMessage,
+  response: ServerResponse,
+  mapper: EvidenceMapper,
+  options: StartServerOptions,
+): Promise<void> {
+  if (!isSameHostOrigin(request)) {
+    json(response, 403, { error: "forbidden" });
+    return;
+  }
+  if (
+    options.evidenceOpsAccessToken &&
+    !hasWriteCapability(request, options.evidenceOpsAccessToken)
+  ) {
+    json(response, 403, { error: "forbidden" });
+    return;
+  }
+  if (!(request.headers["content-type"] ?? "").toLowerCase().startsWith("application/json")) {
+    json(response, 415, { error: "application_json_required" });
+    return;
+  }
+
+  const startedAt = Date.now();
+  let body: unknown;
+  try {
+    body = await readBody(request);
+  } catch {
+    json(response, 400, {
+      error: "invalid_request",
+      message: "Request body must be valid JSON no larger than 1 MiB.",
+    });
+    return;
+  }
+
+  const requestDigest = sha256Json(body);
+  const parsed = EvidenceOpsRequestSchema.safeParse(body);
+  if (!parsed.success) {
+    const fallbackRunId =
+      `evidenceops-${requestDigest.slice(0, 12)}-${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+    writeEvidenceOpsOperationLog(options, createEvidenceOpsOperationLog({
+      event: "evidenceops.failed",
+      runId: fallbackRunId,
+      requestDigest,
+      mapper: mapper.descriptor,
+      candidateOutputCount: evidenceOpsCandidateOutputCount(body),
+      durationMs: Date.now() - startedAt,
+      error: parsed.error,
+    }));
+    json(response, 422, {
+      error: "evidenceops_rejected",
+      message: "The request or proposed dependency map did not pass deterministic validation.",
+      runId: fallbackRunId,
+    });
+    return;
+  }
+
+  await executeEvidenceOpsRequest(
+    response,
+    parsed.data,
+    mapper,
+    options,
+    startedAt,
+    requestDigest,
+    wantsEvidenceOpsStream(request),
+  );
 }
 
 function serveStatic(response: ServerResponse, publicDir: string, pathname: string): void {
@@ -86,20 +335,9 @@ function serveStatic(response: ServerResponse, publicDir: string, pathname: stri
   createReadStream(fullPath).pipe(response);
 }
 
-export async function startServer(options: {
-  inputPath?: string;
-  port?: number;
-  host?: string;
-  publicDir?: string;
-  evidenceOpsPublicDir?: string;
-  engine?: MatchFlightEngine;
-  mode?: "empty" | "synthetic-replay" | "txline-live";
-  stepMs?: number;
-  writeToken?: string;
-  evidenceMapper?: EvidenceMapper;
-  evidenceOpsAccessToken?: string;
-  evidenceOpsLogger?: (record: EvidenceOpsOperationLog) => void;
-} = {}): Promise<{ close: () => Promise<void>; url: string }> {
+export async function startServer(
+  options: StartServerOptions = {},
+): Promise<{ close: () => Promise<void>; url: string }> {
   const engine = options.engine ?? new MatchFlightEngine();
   let replayInputs: unknown[] = [];
   let replayError: string | null = null;
@@ -173,71 +411,24 @@ export async function startServer(options: {
         json(response, 201, engine.registerOutput(await readBody(request)));
         return;
       }
-      if (request.method === "POST" && url.pathname === "/api/evidenceops") {
-        if (!options.evidenceMapper) {
-          json(response, 503, { error: "evidenceops_unavailable" });
-          return;
-        }
-        if (!isSameHostOrigin(request)) {
-          json(response, 403, { error: "forbidden" });
-          return;
-        }
-        if (
-          options.evidenceOpsAccessToken &&
-          !hasWriteCapability(request, options.evidenceOpsAccessToken)
-        ) {
-          json(response, 403, { error: "forbidden" });
-          return;
-        }
-        if (!(request.headers["content-type"] ?? "").toLowerCase().startsWith("application/json")) {
-          json(response, 415, { error: "application_json_required" });
-          return;
-        }
-        const startedAt = Date.now();
-        const body = await readBody(request);
-        const requestDigest = sha256Json(body);
-        const fallbackRunId =
-          `evidenceops-${requestDigest.slice(0, 12)}-${randomUUID().replaceAll("-", "").slice(0, 12)}`;
-        const candidateOutputCount =
-          typeof body === "object" &&
-          body !== null &&
-          Array.isArray((body as { downstreamOutputs?: unknown }).downstreamOutputs)
-            ? (body as { downstreamOutputs: unknown[] }).downstreamOutputs.length
-            : 0;
-        try {
-          const result = await runEvidenceOps(body, { mapper: options.evidenceMapper });
-          const record = createEvidenceOpsOperationLog({
-            event: "evidenceops.completed",
-            runId: result.runId,
-            requestDigest,
-            mapper: options.evidenceMapper.descriptor,
-            candidateOutputCount,
-            durationMs: Date.now() - startedAt,
-            result,
+      if (
+        request.method === "POST" &&
+        (url.pathname === "/api/evidenceops" ||
+          url.pathname === "/api/evidenceops/fixture")
+      ) {
+        const fixtureRequest = url.pathname.endsWith("/fixture");
+        const mapper = fixtureRequest
+          ? options.fixtureEvidenceMapper
+          : options.evidenceMapper;
+        if (!mapper) {
+          json(response, 503, {
+            error: fixtureRequest
+              ? "fixture_unavailable"
+              : "evidenceops_unavailable",
           });
-          (options.evidenceOpsLogger ?? ((entry) => console.info(JSON.stringify(entry))))(record);
-          json(response, 200, result);
-        } catch (error) {
-          const record = createEvidenceOpsOperationLog({
-            event: "evidenceops.failed",
-            runId: fallbackRunId,
-            requestDigest,
-            mapper: options.evidenceMapper.descriptor,
-            candidateOutputCount,
-            durationMs: Date.now() - startedAt,
-            error,
-          });
-          (options.evidenceOpsLogger ?? ((entry) => console.info(JSON.stringify(entry))))(record);
-          const rejected =
-            error instanceof EvidenceOpsRejectedError || error instanceof ZodError;
-          json(response, rejected ? 422 : 502, {
-            error: rejected ? "evidenceops_rejected" : "evidence_mapper_unavailable",
-            message: rejected
-              ? "The request or proposed dependency map did not pass deterministic validation."
-              : "The evidence mapper did not complete; no retraction was performed.",
-            runId: fallbackRunId,
-          });
+          return;
         }
+        await handleEvidenceOpsRequest(request, response, mapper, options);
         return;
       }
       if (request.method === "GET") {

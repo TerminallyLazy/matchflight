@@ -3,10 +3,11 @@ import {
   createEvidenceOpsOperationLog,
   runEvidenceOps,
 } from "../src/evidence-ops.js";
-import type {
-  EvidenceMap,
-  EvidenceMapper,
-  EvidenceOpsRequest,
+import {
+  EvidenceOpsResultSchema,
+  type EvidenceMap,
+  type EvidenceMapper,
+  type EvidenceOpsRequest,
 } from "../src/evidence-ops-contracts.js";
 import type { EvidenceOpsMilestone } from "../src/evidence-ops-events.js";
 import { FixtureEvidenceMapper } from "../src/gemini-evidence-mapper.js";
@@ -46,6 +47,7 @@ describe("EvidenceOps pipeline", () => {
       onMilestone: (milestone) => milestones.push(milestone),
     });
 
+    expect(EvidenceOpsResultSchema.parse(result)).toEqual(result);
     expect(milestones).toEqual([
       {
         type: "mapper.completed",

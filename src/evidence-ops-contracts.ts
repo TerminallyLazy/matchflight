@@ -118,51 +118,97 @@ export interface EvidenceMapper {
   propose(request: EvidenceOpsRequest): Promise<EvidenceMapProposal>;
 }
 
-export interface EvidenceOpsResult {
-  formatVersion: "evidenceops-result/v1";
-  runId: string;
-  executedAt: string;
-  workflowName: string;
-  sourceKey: string;
-  mapper: Omit<EvidenceMapProposal, "map">;
-  mapSummary: string;
-  revisions: {
-    original: { revision: number; sourceIdentity: string; semanticDigest: string };
-    corrected: { revision: number; sourceIdentity: string; semanticDigest: string };
-  };
-  outputs: Array<{
-    outputId: string;
-    kind: string;
-    summary: string;
-    dependsOnSource: boolean;
-    parentOutputIds: string[];
-    status: "unaffected" | "active" | "retracted";
-  }>;
-  outcome: {
-    decision: "RETRACT_DEPENDENTS";
-    reason: "SOURCE_SEMANTIC_SUPERSEDED";
-    retractedOutputIds: string[];
-  };
-  receipt: {
-    receiptId: string;
-    decision: "RETRACT_DEPENDENTS";
-    reasonCodes: string[];
-    sourceIdentity: string;
-    supersedesSourceIdentity?: string;
-    retractedOutputIds: string[];
-    scope: "data_use_only";
-    financialAuthority: false;
-  };
-  authority: {
-    scope: "data_use_only";
-    financialAuthority: false;
-    canSign: false;
-    canSettle: false;
-    canMoveFunds: false;
-    inputRetention: "none";
-    rawCustomerTextLogged: false;
-  };
-}
+export const EvidenceOpsResultSchema = z
+  .object({
+    formatVersion: z.literal("evidenceops-result/v1"),
+    runId: z.string().min(1),
+    executedAt: z.string().datetime(),
+    workflowName: z.string().min(1).max(120),
+    sourceKey: IdentifierSchema,
+    mapper: z
+      .object({
+        provider: z.enum(["google-vertex-ai", "local-fixture"]),
+        mode: z.enum(["vertex-ai", "fixture"]),
+        model: z.string().min(1),
+        resolvedModelVersion: z.string().min(1).optional(),
+        usage: z
+          .object({
+            promptTokenCount: z.number().int().nonnegative().optional(),
+            candidatesTokenCount: z.number().int().nonnegative().optional(),
+            totalTokenCount: z.number().int().nonnegative().optional(),
+          })
+          .strict()
+          .optional(),
+      })
+      .strict(),
+    mapSummary: z.string().min(1).max(500),
+    revisions: z
+      .object({
+        original: z
+          .object({
+            revision: z.number().int().positive(),
+            sourceIdentity: z.string().min(1),
+            semanticDigest: z.string().regex(/^[a-f0-9]{64}$/),
+          })
+          .strict(),
+        corrected: z
+          .object({
+            revision: z.number().int().positive(),
+            sourceIdentity: z.string().min(1),
+            semanticDigest: z.string().regex(/^[a-f0-9]{64}$/),
+          })
+          .strict(),
+      })
+      .strict(),
+    outputs: z
+      .array(
+        z
+          .object({
+            outputId: IdentifierSchema,
+            kind: z.string().min(1).max(80),
+            summary: z.string().min(1).max(500),
+            dependsOnSource: z.boolean(),
+            parentOutputIds: z.array(IdentifierSchema).max(12),
+            status: z.enum(["unaffected", "active", "retracted"]),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(12),
+    outcome: z
+      .object({
+        decision: z.literal("RETRACT_DEPENDENTS"),
+        reason: z.literal("SOURCE_SEMANTIC_SUPERSEDED"),
+        retractedOutputIds: z.array(IdentifierSchema).max(12),
+      })
+      .strict(),
+    receipt: z
+      .object({
+        receiptId: z.string().regex(/^[a-f0-9]{64}$/),
+        decision: z.literal("RETRACT_DEPENDENTS"),
+        reasonCodes: z.array(z.string().min(1)),
+        sourceIdentity: z.string().min(1),
+        supersedesSourceIdentity: z.string().min(1).optional(),
+        retractedOutputIds: z.array(IdentifierSchema).max(12),
+        scope: z.literal("data_use_only"),
+        financialAuthority: z.literal(false),
+      })
+      .strict(),
+    authority: z
+      .object({
+        scope: z.literal("data_use_only"),
+        financialAuthority: z.literal(false),
+        canSign: z.literal(false),
+        canSettle: z.literal(false),
+        canMoveFunds: z.literal(false),
+        inputRetention: z.literal("none"),
+        rawCustomerTextLogged: z.literal(false),
+      })
+      .strict(),
+  })
+  .strict();
+
+export type EvidenceOpsResult = z.infer<typeof EvidenceOpsResultSchema>;
 
 export interface EvidenceOpsOperationLog {
   event: "evidenceops.completed" | "evidenceops.failed";

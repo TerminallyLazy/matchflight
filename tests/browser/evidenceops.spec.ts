@@ -10,6 +10,8 @@ import { createEvidenceOpsEventFactory } from "../../src/evidence-ops-events.js"
 
 const occurredAt = "2026-07-22T12:00:00.000Z";
 const digest = (character: string) => character.repeat(64);
+const remoteEvidenceOpsServiceRoot =
+  process.env.MATCHFLIGHT_EVIDENCEOPS_BASE_URL?.trim() || null;
 
 const sampleRequest = {
   formatVersion: "evidenceops-request/v1",
@@ -1018,4 +1020,143 @@ test("meets WCAG AA visible-text contrast in ready and completed states", async 
   } finally {
     await runtime.close();
   }
+});
+
+test.describe("remote public EvidenceOps deployment", () => {
+  test.describe.configure({ retries: 0 });
+
+  test("completes the real public Vertex journey without interception", async ({
+    page,
+  }, testInfo) => {
+    test.skip(
+      remoteEvidenceOpsServiceRoot === null,
+      "Remote public smoke skipped: MATCHFLIGHT_EVIDENCEOPS_BASE_URL is not set.",
+    );
+    if (remoteEvidenceOpsServiceRoot === null) {
+      throw new Error("Remote smoke skip did not stop local execution.");
+    }
+    testInfo.setTimeout(120_000);
+
+    const expectedPageUrl = normalizeEvidenceOpsBaseUrl(
+      remoteEvidenceOpsServiceRoot,
+    );
+    const expectedOrigin = new URL(expectedPageUrl).origin;
+    let consoleErrorCount = 0;
+    const observedRequests: Array<{
+      method: string;
+      url: string;
+      authorizationPresent: boolean;
+    }> = [];
+    page.on("console", (message) => {
+      if (message.type() === "error") consoleErrorCount += 1;
+    });
+    page.on("pageerror", () => {
+      consoleErrorCount += 1;
+    });
+    page.on("request", (request) => {
+      if (!/^https?:/.test(request.url())) return;
+      observedRequests.push({
+        method: request.method(),
+        url: request.url(),
+        authorizationPresent: request.headers().authorization !== undefined,
+      });
+    });
+
+    await page.goto("./", { waitUntil: "domcontentloaded" });
+    await expect(page).toHaveURL(expectedPageUrl);
+    await expect(page).toHaveTitle("MatchFlight EvidenceOps");
+    await expect(
+      page.getByRole("heading", {
+        name: "See every AI decision a corrected fact should change.",
+      }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Vertex AI configured", { exact: true }),
+    ).toBeVisible();
+
+    await page.getByRole("button", { name: "Run live evidence check" }).click();
+    await expect(
+      page.getByText("Vertex AI completed", { exact: true }),
+    ).toBeVisible({ timeout: 90_000 });
+    await expect(
+      page.getByRole("heading", {
+        name: "Every affected decision changes with the source",
+      }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("3 downstream outputs retracted", { exact: true }),
+    ).toBeVisible();
+    await expect(page.locator("#cascade-panel")).toHaveClass(
+      /cascade-panel--complete/,
+    );
+    await expect(
+      page.getByRole("heading", { name: "Evidence check complete." }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Inspectable correction record" }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Financial authority", { exact: true }).first().locator(".."),
+    ).toContainText("None");
+    await expect(page.locator("#receipt-scope")).toHaveText("data_use_only");
+    await expect(page.locator("#receipt-authority")).toHaveText("false");
+    await expect(page.getByText("Data use only.", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Download receipt JSON" }),
+    ).toHaveAttribute("aria-disabled", "false");
+
+    await page.getByRole("button", { name: "Inspect operation metadata" }).click();
+    const operation = JSON.parse(
+      await page.locator("#operation-log").innerText(),
+    ) as {
+      mapper: {
+        provider: string;
+        mode: string;
+        model: string;
+        resolvedModelVersion?: string;
+      };
+      candidateOutputCount: number;
+      retractedOutputCount: number;
+      rawCustomerTextLogged: boolean;
+      financialAuthority: boolean;
+    };
+    expect(operation).toMatchObject({
+      mapper: {
+        provider: "google-vertex-ai",
+        mode: "vertex-ai",
+      },
+      candidateOutputCount: 3,
+      retractedOutputCount: 3,
+      rawCustomerTextLogged: false,
+      financialAuthority: false,
+    });
+    expect(operation.mapper.model.trim().length).toBeGreaterThan(0);
+    expect(operation.mapper.resolvedModelVersion?.trim().length ?? 0).toBeGreaterThan(0);
+    await expect(page.locator("#mapper-name")).toHaveAttribute(
+      "title",
+      operation.mapper.resolvedModelVersion!,
+    );
+
+    expect(observedRequests.length).toBeGreaterThan(0);
+    expect(
+      observedRequests.every(({ url }) => new URL(url).origin === expectedOrigin),
+    ).toBe(true);
+    const evidencePosts = observedRequests.filter(({ method }) => method === "POST");
+    expect(evidencePosts.map(({ url }) => new URL(url).pathname)).toEqual([
+      "/api/evidenceops",
+    ]);
+    expect(evidencePosts.every(({ authorizationPresent }) => !authorizationPresent)).toBe(true);
+    expect(
+      observedRequests.some(
+        ({ method, url }) =>
+          method === "GET" && new URL(url).pathname === "/health",
+      ),
+    ).toBe(true);
+    expect(
+      observedRequests.some(({ url }) =>
+        new URL(url).pathname === "/api/evidenceops/fixture"),
+    ).toBe(false);
+    await expect(page).toHaveURL(expectedPageUrl);
+    expect(consoleErrorCount).toBe(0);
+  });
 });

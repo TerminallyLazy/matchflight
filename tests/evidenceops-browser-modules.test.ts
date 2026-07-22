@@ -1482,11 +1482,21 @@ describe("EvidenceOps guided controller render failures", () => {
 
 describe("EvidenceOps guided controller milestone copy", () => {
   it.each([
-    { mode: "vertex-ai" as const, mapperCopy: "Gemini mapping completed" },
-    { mode: "fixture" as const, mapperCopy: "Fixture mapping completed" },
+    {
+      mode: "vertex-ai" as const,
+      mapperCopy: "Gemini mapping completed",
+      configuredCopy: "Vertex AI configured",
+      completedCopy: "Vertex AI completed",
+    },
+    {
+      mode: "fixture" as const,
+      mapperCopy: "Fixture mapping completed",
+      configuredCopy: "Fixture configured",
+      completedCopy: "Local fixture · deterministic",
+    },
   ])(
     "renders truthful completed stages for a $mode run",
-    async ({ mode, mapperCopy }) => {
+    async ({ mode, mapperCopy, configuredCopy, completedCopy }) => {
       const { browser, page } = await openControllerMilestonePage(mode);
       const pageErrors: string[] = [];
       page.on("pageerror", (error) => pageErrors.push(error.message));
@@ -1509,6 +1519,9 @@ describe("EvidenceOps guided controller milestone copy", () => {
       };
 
       try {
+        expect(await page.locator("#runtime-label").textContent()).toBe(
+          configuredCopy,
+        );
         await page.locator("#run-live-sample").click();
         await page.waitForFunction(
           () => Reflect.get(window, "controllerStreamReady") === true,
@@ -1542,6 +1555,9 @@ describe("EvidenceOps guided controller milestone copy", () => {
           const result = document.getElementById("result-view");
           return running?.hidden === true && result?.hidden === false;
         });
+        expect(await page.locator("#runtime-label").textContent()).toBe(
+          completedCopy,
+        );
         expect(pageErrors).toEqual([]);
       } finally {
         await browser.close();

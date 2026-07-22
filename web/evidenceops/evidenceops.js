@@ -144,7 +144,7 @@ function renderRuntime() {
     setRuntimeLabel(
       lastResult.mapper.mode === "vertex-ai"
         ? "Vertex AI completed"
-        : "Fixture completed",
+        : "Local fixture · deterministic",
       "completed",
     );
     return;

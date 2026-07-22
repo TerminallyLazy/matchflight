@@ -377,6 +377,104 @@ async function openControllerMilestonePage(mode: ControllerMode) {
   return { browser, page };
 }
 
+function controllerPreflightRecoveryHarness(): string {
+  const events = structuredClone(successfulEvents);
+  const fixtureMapper = {
+    provider: "local-fixture",
+    mode: "fixture",
+    model: "deterministic-sample-v1",
+    resolvedModelVersion: "deterministic-sample-v1",
+  };
+  events[1]!.mapper = fixtureMapper;
+  events[4]!.result.mapper = {
+    ...events[4]!.result.mapper,
+    ...fixtureMapper,
+  };
+  const encodedEvents = Buffer.from(JSON.stringify(events)).toString("base64");
+  const bootstrap = `
+    <script>
+      window.matchMedia = () => ({ matches: true });
+      const fixtureEvents = JSON.parse(atob("${encodedEvents}"));
+      const fixtureNdjson = fixtureEvents
+        .map((event) => JSON.stringify(event))
+        .join("\\n") + "\\n";
+      window.controllerHealthRequests = [];
+      window.controllerApiRequests = [];
+      window.resolveControllerHealth = (index, evidenceOps) => {
+        const request = window.controllerHealthRequests[index];
+        if (!request || request.settled) return false;
+        request.settled = true;
+        request.resolve(new Response(JSON.stringify({
+          status: "ok",
+          evidenceOps,
+        }), { headers: { "Content-Type": "application/json" } }));
+        return true;
+      };
+      window.rejectControllerHealth = (index, message) => {
+        const request = window.controllerHealthRequests[index];
+        if (!request || request.settled) return false;
+        request.settled = true;
+        request.reject(new Error(message));
+        return true;
+      };
+      window.fetch = (requestedPath, init = {}) => {
+        const path = String(requestedPath);
+        if (path === "/health") {
+          return new Promise((resolve, reject) => {
+            window.controllerHealthRequests.push({
+              resolve,
+              reject,
+              signal: init.signal,
+              settled: false,
+            });
+          });
+        }
+        window.controllerApiRequests.push({
+          path,
+          method: init.method ?? "GET",
+          headers: Object.fromEntries(new Headers(init.headers).entries()),
+          body: init.body ?? null,
+        });
+        if (path === "/api/evidenceops/fixture") {
+          return Promise.resolve(new Response(fixtureNdjson, {
+            headers: { "Content-Type": "application/x-ndjson" },
+          }));
+        }
+        return Promise.resolve(new Response(JSON.stringify({
+          error: "private live failure must stay bounded",
+        }), {
+          status: 503,
+          headers: { "Content-Type": "application/json" },
+        }));
+      };
+    </script>
+    <script type="module" src="${evidenceOpsControllerModuleUrl}"></script>
+  `;
+
+  return evidenceOpsPageHtml
+    .replace(/\s*<meta http-equiv="Content-Security-Policy"[^>]*\/>/, "")
+    .replace(
+      '<link rel="stylesheet" href="./evidenceops.css" />',
+      `<style>${evidenceOpsStyles}</style>`,
+    )
+    .replace(
+      '<script src="./evidenceops.js" type="module"></script>',
+      bootstrap,
+    );
+}
+
+async function openControllerPreflightRecoveryPage() {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+  await page.setContent(controllerPreflightRecoveryHarness(), {
+    waitUntil: "load",
+  });
+  await page.waitForFunction(
+    () => Reflect.get(window, "controllerHealthRequests")?.length === 1,
+  );
+  return { browser, page };
+}
+
 const {
   createExperienceState,
   transitionExperience,
@@ -1566,6 +1664,231 @@ describe("EvidenceOps guided controller milestone copy", () => {
   );
 });
 
+describe("EvidenceOps preflight recovery controller", () => {
+  const unavailableRuntime = {
+    configured: false,
+    liveCallVerified: false,
+    fixtureAvailable: true,
+    privateProviderDetail: "private health detail must stay bounded",
+  };
+  const configuredRuntime = {
+    configured: true,
+    liveCallVerified: false,
+    fixtureAvailable: true,
+    provider: "google-vertex-ai",
+    mode: "vertex-ai",
+    model: "gemini-2.5-flash",
+  };
+
+  it("requires an explicit action and retries health from the keyboard", async () => {
+    const { browser, page } = await openControllerPreflightRecoveryPage();
+    try {
+      await page.evaluate((runtime) => {
+        Reflect.get(window, "resolveControllerHealth")(0, runtime);
+      }, unavailableRuntime);
+      await page.locator("#error-view").waitFor({ state: "visible" });
+
+      const initial = await page.evaluate(() => ({
+        apiRequestCount: Reflect.get(window, "controllerApiRequests").length,
+        retryDisabled: document.getElementById("retry-live")?.disabled,
+        fixtureHidden: document.getElementById("run-fixture-after-error")?.hidden,
+        fixtureDisabled: document.getElementById("run-fixture-after-error")?.disabled,
+        message: document.getElementById("error-message")?.textContent,
+        focusedId: document.activeElement?.id,
+        pageText: document.body.innerText,
+      }));
+      expect(initial).toMatchObject({
+        apiRequestCount: 0,
+        retryDisabled: false,
+        fixtureHidden: false,
+        fixtureDisabled: false,
+        message: "The live EvidenceOps service is unavailable.",
+        focusedId: "error-title",
+      });
+      expect(initial.pageText).not.toMatch(/private health detail/i);
+
+      await page.evaluate(() => {
+        document.getElementById("access-token").value =
+          "private preflight token must be cleared";
+      });
+      const retry = page.locator("#retry-live");
+      await retry.focus();
+      expect(await page.evaluate(() => document.activeElement?.id)).toBe("retry-live");
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(
+        () => Reflect.get(window, "controllerHealthRequests").length === 2,
+      );
+      expect(await page.locator("#access-token").inputValue()).toBe("");
+      expect(await page.evaluate(
+        () => Reflect.get(window, "controllerApiRequests").length,
+      )).toBe(0);
+
+      await page.evaluate((runtime) => {
+        Reflect.get(window, "resolveControllerHealth")(1, runtime);
+      }, configuredRuntime);
+      await page.waitForFunction(() => {
+        const run = document.getElementById("run-live-sample");
+        return document.getElementById("runtime-label")?.textContent ===
+          "Vertex AI configured" && run?.disabled === false;
+      });
+      expect(await page.evaluate(() => document.activeElement?.id)).toBe(
+        "run-live-sample",
+      );
+      expect(await page.evaluate(
+        () => Reflect.get(window, "controllerApiRequests").length,
+      )).toBe(0);
+    } finally {
+      await browser.close();
+    }
+  });
+
+  it("runs the committed sample only after explicit fixture keyboard activation", async () => {
+    const { browser, page } = await openControllerPreflightRecoveryPage();
+    try {
+      await page.evaluate((runtime) => {
+        Reflect.get(window, "resolveControllerHealth")(0, runtime);
+      }, unavailableRuntime);
+      await page.locator("#error-view").waitFor({ state: "visible" });
+      expect(await page.evaluate(
+        () => Reflect.get(window, "controllerApiRequests").length,
+      )).toBe(0);
+
+      const fixture = page.locator("#run-fixture-after-error");
+      await fixture.focus();
+      expect(await page.evaluate(() => document.activeElement?.id)).toBe(
+        "run-fixture-after-error",
+      );
+      await page.keyboard.press("Space");
+      await page.waitForFunction(
+        () => Reflect.get(window, "controllerApiRequests").length === 1,
+      );
+      await page.locator("#result-view").waitFor({ state: "visible" });
+
+      const submission = await page.evaluate(() => ({
+        request: Reflect.get(window, "controllerApiRequests")[0],
+        runtime: document.getElementById("runtime-label")?.textContent,
+        mapper: document.getElementById("mapper-name")?.textContent,
+        operationLog: document.getElementById("operation-log")?.textContent,
+      }));
+      expect(submission.request).toMatchObject({
+        path: "/api/evidenceops/fixture",
+        method: "POST",
+      });
+      expect(submission.request.headers.authorization).toBeUndefined();
+      expect(JSON.parse(submission.request.body)).toEqual(
+        createRequestFromDraft(structuredClone(SAMPLE_WORKFLOW)),
+      );
+      expect(submission.runtime).toBe("Local fixture · deterministic");
+      expect(submission.mapper).toBe("Explicit local fixture mapper");
+      expect(submission.operationLog).toContain('"mode": "fixture"');
+
+      const runAnother = page.locator("#run-another");
+      await runAnother.focus();
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(
+        () => Reflect.get(window, "controllerHealthRequests").length === 2,
+      );
+      expect(await page.evaluate(
+        () => Reflect.get(window, "controllerApiRequests").length,
+      )).toBe(1);
+      await page.evaluate((runtime) => {
+        Reflect.get(window, "resolveControllerHealth")(1, runtime);
+      }, unavailableRuntime);
+      await page.locator("#error-view").waitFor({ state: "visible" });
+      expect(await page.locator("#retry-live").isEnabled()).toBe(true);
+      expect(await fixture.isEnabled()).toBe(true);
+    } finally {
+      await browser.close();
+    }
+  });
+
+  it("aborts overlapping health retries and ignores their stale responses", async () => {
+    const { browser, page } = await openControllerPreflightRecoveryPage();
+    try {
+      await page.evaluate((runtime) => {
+        Reflect.get(window, "resolveControllerHealth")(0, runtime);
+      }, unavailableRuntime);
+      await page.locator("#error-view").waitFor({ state: "visible" });
+
+      await page.locator("#retry-live").click();
+      await page.waitForFunction(
+        () => Reflect.get(window, "controllerHealthRequests").length === 2,
+      );
+      await page.evaluate(() => {
+        document.getElementById("retry-live")?.dispatchEvent(new MouseEvent("click"));
+      });
+      await page.waitForFunction(
+        () => Reflect.get(window, "controllerHealthRequests").length === 3,
+      );
+      expect(await page.evaluate(
+        () => Reflect.get(window, "controllerHealthRequests")[1].signal.aborted,
+      )).toBe(true);
+
+      await page.evaluate((runtime) => {
+        Reflect.get(window, "resolveControllerHealth")(2, runtime);
+      }, configuredRuntime);
+      await page.waitForFunction(
+        () => document.getElementById("runtime-label")?.textContent ===
+          "Vertex AI configured",
+      );
+      await page.evaluate(async (runtime) => {
+        Reflect.get(window, "resolveControllerHealth")(1, runtime);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }, unavailableRuntime);
+
+      expect(await page.evaluate(() => ({
+        runtime: document.getElementById("runtime-label")?.textContent,
+        readyHidden: document.getElementById("ready-view")?.hidden,
+        errorHidden: document.getElementById("error-view")?.hidden,
+        apiRequestCount: Reflect.get(window, "controllerApiRequests").length,
+      }))).toEqual({
+        runtime: "Vertex AI configured",
+        readyHidden: false,
+        errorHidden: true,
+        apiRequestCount: 0,
+      });
+    } finally {
+      await browser.close();
+    }
+  });
+
+  it("bounds health inspection errors and aborts the active check on unload", async () => {
+    const { browser, page } = await openControllerPreflightRecoveryPage();
+    try {
+      await page.evaluate(() => {
+        Reflect.get(window, "rejectControllerHealth")(
+          0,
+          "private health exception and credential detail",
+        );
+      });
+      await page.locator("#error-view").waitFor({ state: "visible" });
+      const failure = await page.evaluate(() => ({
+        message: document.getElementById("error-message")?.textContent,
+        operation: document.getElementById("error-operation")?.textContent,
+        pageText: document.body.innerText,
+        apiRequestCount: Reflect.get(window, "controllerApiRequests").length,
+      }));
+      expect(failure).toMatchObject({
+        message: "The live EvidenceOps service is unavailable.",
+        operation: "Operation: not available",
+        apiRequestCount: 0,
+      });
+      expect(failure.pageText).not.toMatch(/private|credential|exception/i);
+
+      await page.locator("#retry-live").click();
+      await page.waitForFunction(
+        () => Reflect.get(window, "controllerHealthRequests").length === 2,
+      );
+      await page.evaluate(() => window.dispatchEvent(new Event("beforeunload")));
+      expect(await page.evaluate(
+        () => Reflect.get(window, "controllerHealthRequests")[1].signal.aborted,
+      )).toBe(true);
+    } finally {
+      await browser.close();
+    }
+  });
+});
+
 describe("EvidenceOps guided experience state", () => {
   it("creates the exact checking state", () => {
     const state = createExperienceState();
@@ -1597,6 +1920,31 @@ describe("EvidenceOps guided experience state", () => {
     expect(() =>
       transitionExperience(checking, { type: "RUN_COMPLETED", result: {} }),
     ).toThrow("illegal EvidenceOps transition");
+  });
+
+  it("models fresh and overlapping health inspections explicitly", () => {
+    const checking = createExperienceState();
+    const unavailable = transitionExperience(checking, {
+      type: "HEALTH_UNAVAILABLE",
+      error: new Error("bounded health failure"),
+    });
+    const retrying = transitionExperience(unavailable, {
+      type: "HEALTH_CHECK_STARTED",
+    });
+    const overlapping = transitionExperience(retrying, {
+      type: "HEALTH_CHECK_STARTED",
+    });
+
+    expect(unavailable.view).toBe("error");
+    expect(retrying).toMatchObject({
+      view: "checking",
+      operationId: null,
+      completedStages: [],
+      result: null,
+      error: null,
+    });
+    expect(overlapping).toEqual(retrying);
+    expect(overlapping).not.toBe(retrying);
   });
 
   it("tracks milestones without mutating prior state or input arrays", () => {

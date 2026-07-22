@@ -70,6 +70,23 @@ export function transitionExperience(state, action) {
   }
 
   switch (action?.type) {
+    case "HEALTH_CHECK_STARTED":
+      requireView(state, action, [
+        "checking",
+        "ready",
+        "complete",
+        "editing",
+        "error",
+      ]);
+      return freezeState({
+        ...state,
+        view: "checking",
+        operationId: null,
+        completedStages: [],
+        result: null,
+        error: null,
+      });
+
     case "HEALTH_READY": {
       requireView(state, action, ["checking", "error"]);
       const runtime = copyRuntime(action.runtime);

@@ -125,7 +125,8 @@ let activeRun = null;
 let activeCascade = null;
 let cascadeGeneration = 0;
 let receiptUrl = null;
-const healthController = new AbortController();
+let healthGeneration = 0;
+let activeHealthCheck = null;
 
 function announce(message) {
   elements.announcement.textContent = message;
@@ -149,16 +150,16 @@ function renderRuntime() {
     );
     return;
   }
+  if (state.view === "checking") {
+    setRuntimeLabel("Checking EvidenceOps runtime", "checking");
+    return;
+  }
   if (runtime?.configured === true && runtime.mode === "vertex-ai") {
     setRuntimeLabel("Vertex AI configured", "configured");
     return;
   }
   if (runtime?.configured === true && runtime.mode === "fixture") {
     setRuntimeLabel("Fixture configured", "configured");
-    return;
-  }
-  if (state.view === "checking") {
-    setRuntimeLabel("Checking EvidenceOps runtime", "checking");
     return;
   }
   setRuntimeLabel("Live service unavailable", "unavailable");
@@ -234,9 +235,10 @@ function renderError() {
   elements.errorOperation.textContent = operationId
     ? `Operation: ${operationId}`
     : "Operation: not available";
-  elements.retryLive.disabled = lastRequest === null;
-  elements.runFixtureAfterError.hidden = runtime?.fixtureAvailable !== true;
-  elements.runFixtureAfterError.disabled = lastRequest === null;
+  const fixtureAvailable = runtime?.fixtureAvailable === true;
+  elements.retryLive.disabled = false;
+  elements.runFixtureAfterError.hidden = !fixtureAvailable;
+  elements.runFixtureAfterError.disabled = !fixtureAvailable;
 }
 
 function renderExperience() {
@@ -438,6 +440,63 @@ function receiveMilestone(run, event) {
   announce(milestoneCopy(milestone.announcement, state.mode));
 }
 
+function isCurrentHealthCheck(check) {
+  return activeHealthCheck === check &&
+    activeHealthCheck.generation === check.generation &&
+    !check.controller.signal.aborted;
+}
+
+function healthUnavailableFailure() {
+  return new EvidenceOpsProtocolError(
+    "The live EvidenceOps service is unavailable.",
+  );
+}
+
+async function checkRuntime({ focusReady = false } = {}) {
+  activeHealthCheck?.controller.abort();
+  const check = {
+    generation: ++healthGeneration,
+    controller: new AbortController(),
+  };
+  activeHealthCheck = check;
+  elements.accessToken.value = "";
+  state = transitionExperience(state, { type: "HEALTH_CHECK_STARTED" });
+  renderExperience();
+  announce("Checking EvidenceOps runtime.");
+
+  try {
+    const inspected = await inspectEvidenceOpsRuntime({
+      signal: check.controller.signal,
+    });
+    if (!isCurrentHealthCheck(check)) return;
+    activeHealthCheck = null;
+    runtime = inspected;
+    state = inspected.configured === true
+      ? transitionExperience(state, { type: "HEALTH_READY", runtime })
+      : transitionExperience(state, {
+          type: "HEALTH_UNAVAILABLE",
+          error: healthUnavailableFailure(),
+        });
+  } catch {
+    if (!isCurrentHealthCheck(check)) return;
+    activeHealthCheck = null;
+    if (runtime?.configured !== false) runtime = null;
+    state = transitionExperience(state, {
+      type: "HEALTH_UNAVAILABLE",
+      error: healthUnavailableFailure(),
+    });
+  }
+
+  renderExperience();
+  if (state.view === "ready") {
+    announce("EvidenceOps runtime ready.");
+    if (focusReady) elements.runLiveSample.focus();
+    return;
+  }
+  announce("EvidenceOps runtime unavailable. Recovery choices are available.");
+  elements.errorTitle.focus();
+}
+
 async function runRequest(request, mode) {
   activeRun?.controller.abort();
   activeCascade?.cleanup();
@@ -518,20 +577,31 @@ elements.form.addEventListener("submit", (event) => {
 });
 elements.closeEditor.addEventListener("click", () => {
   elements.accessToken.value = "";
-  state = transitionExperience(state, { type: "RESET_READY" });
-  renderExperience();
-  announce("Sample workflow ready.");
-  elements.runLiveSample.focus();
+  if (runtime?.configured === true) {
+    state = transitionExperience(state, { type: "RESET_READY" });
+    renderExperience();
+    announce("Sample workflow ready.");
+    elements.runLiveSample.focus();
+  } else {
+    void checkRuntime({ focusReady: true });
+  }
 });
 elements.retryLive.addEventListener("click", () => {
-  if (lastRequest !== null) void runRequest(lastRequest, "vertex-ai");
+  if (lastRequest !== null) {
+    void runRequest(lastRequest, "vertex-ai");
+  } else {
+    void checkRuntime({ focusReady: true });
+  }
 });
 elements.editAfterError.addEventListener("click", () => {
   openWorkflowEditor({ preserveLastRequest: true });
 });
 elements.runFixtureAfterError.addEventListener("click", () => {
-  if (runtime?.fixtureAvailable === true && lastRequest !== null) {
-    void runRequest(lastRequest, "fixture");
+  if (runtime?.fixtureAvailable === true) {
+    const request = lastRequest ?? createRequestFromDraft(
+      structuredClone(SAMPLE_WORKFLOW),
+    );
+    void runRequest(request, "fixture");
   }
 });
 elements.skipCascade.addEventListener("click", () => activeCascade?.finish());
@@ -542,10 +612,14 @@ elements.runAnother.addEventListener("click", () => {
   revokeReceiptUrl();
   lastRequest = null;
   lastResult = null;
-  state = transitionExperience(state, { type: "RESET_READY" });
-  renderExperience();
-  announce("Ready for another evidence check.");
-  elements.runLiveSample.focus();
+  if (runtime?.configured === true) {
+    state = transitionExperience(state, { type: "RESET_READY" });
+    renderExperience();
+    announce("Ready for another evidence check.");
+    elements.runLiveSample.focus();
+  } else {
+    void checkRuntime({ focusReady: true });
+  }
   window.scrollTo({ top: 0, behavior: "auto" });
 });
 elements.downloadReceipt.addEventListener("click", (event) => {
@@ -557,7 +631,7 @@ elements.inspectLog.addEventListener("click", () => {
 });
 
 window.addEventListener("beforeunload", () => {
-  healthController.abort();
+  activeHealthCheck?.controller.abort();
   activeRun?.controller.abort();
   activeCascade?.cleanup();
   editor?.destroy();
@@ -568,26 +642,7 @@ window.addEventListener("beforeunload", () => {
 async function initialize() {
   replaceEditor(structuredClone(SAMPLE_WORKFLOW));
   renderExperience();
-  try {
-    runtime = await inspectEvidenceOpsRuntime({ signal: healthController.signal });
-    if (runtime.configured !== true) {
-      state = transitionExperience(state, {
-        type: "HEALTH_UNAVAILABLE",
-        error: new EvidenceOpsProtocolError("The live EvidenceOps service is unavailable."),
-      });
-    } else {
-      state = transitionExperience(state, { type: "HEALTH_READY", runtime });
-    }
-  } catch (error) {
-    if (error?.name === "AbortError") return;
-    runtime = null;
-    state = transitionExperience(state, {
-      type: "HEALTH_UNAVAILABLE",
-      error: new EvidenceOpsProtocolError("The live EvidenceOps service is unavailable."),
-    });
-  }
-  renderExperience();
-  if (state.view === "error") elements.errorTitle.focus();
+  await checkRuntime();
 }
 
 void initialize();

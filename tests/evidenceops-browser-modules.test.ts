@@ -57,11 +57,84 @@ const successfulEvents = [
     type: "run.completed",
     result: {
       formatVersion: "evidenceops-result/v1",
-      mapper: { mode: "vertex-ai" },
+      runId: "evidenceops-browser-run-1",
+      executedAt: "2026-07-22T12:00:04.000Z",
+      workflowName: "Customer renewal quote",
+      sourceKey: "pricing-policy",
+      mapper: {
+        provider: "google-vertex-ai",
+        mode: "vertex-ai",
+        model: "gemini-2.5-flash",
+        resolvedModelVersion: "gemini-2.5-flash-001",
+        usage: {
+          promptTokenCount: 120,
+          candidatesTokenCount: 48,
+          totalTokenCount: 168,
+        },
+      },
+      mapSummary: "Three outputs depend on the corrected pricing source.",
+      revisions: {
+        original: {
+          revision: 1,
+          sourceIdentity: "pricing-policy:1",
+          semanticDigest: "a".repeat(64),
+        },
+        corrected: {
+          revision: 2,
+          sourceIdentity: "pricing-policy:2",
+          semanticDigest: "b".repeat(64),
+        },
+      },
+      outputs: [
+        {
+          outputId: "renewal-email",
+          kind: "customer-message",
+          summary: "Quoted superseded discount",
+          dependsOnSource: true,
+          parentOutputIds: [],
+          status: "retracted",
+        },
+        {
+          outputId: "account-note",
+          kind: "crm-note",
+          summary: "Recorded discounted total",
+          dependsOnSource: false,
+          parentOutputIds: ["renewal-email"],
+          status: "retracted",
+        },
+        {
+          outputId: "forecast-rollup",
+          kind: "forecast",
+          summary: "Included renewal value",
+          dependsOnSource: false,
+          parentOutputIds: ["account-note"],
+          status: "retracted",
+        },
+      ],
       outcome: {
+        decision: "RETRACT_DEPENDENTS",
+        reason: "SOURCE_SEMANTIC_SUPERSEDED",
         retractedOutputIds: ["renewal-email", "account-note", "forecast-rollup"],
       },
-      authority: { scope: "data_use_only", financialAuthority: false },
+      receipt: {
+        receiptId: "c".repeat(64),
+        decision: "RETRACT_DEPENDENTS",
+        reasonCodes: ["SEMANTIC_DIGEST_CHANGED"],
+        sourceIdentity: "pricing-policy:2",
+        supersedesSourceIdentity: "pricing-policy:1",
+        retractedOutputIds: ["renewal-email", "account-note", "forecast-rollup"],
+        scope: "data_use_only",
+        financialAuthority: false,
+      },
+      authority: {
+        scope: "data_use_only",
+        financialAuthority: false,
+        canSign: false,
+        canSettle: false,
+        canMoveFunds: false,
+        inputRetention: "none",
+        rawCustomerTextLogged: false,
+      },
     },
   },
 ];
@@ -87,6 +160,12 @@ const failedEvents = [
 
 function cloneSuccessfulEvents(): Array<Record<string, unknown>> {
   return structuredClone(successfulEvents) as Array<Record<string, unknown>>;
+}
+
+function privateAbortError(): Error {
+  const error = new Error("private abort reason must not cross the boundary");
+  error.name = "AbortError";
+  return error;
 }
 
 function ndjsonResponse(
@@ -266,6 +345,45 @@ describe("EvidenceOps browser protocol client", () => {
     expect(result.formatVersion).toBe("evidenceops-result/v1");
   });
 
+  it("rejects a terminal result missing a required section", async () => {
+    const events = cloneSuccessfulEvents();
+    const result = events[4]!.result as Record<string, unknown>;
+    delete result.receipt;
+
+    await expect(consumeEvidenceOpsStream(ndjsonResponse(events))).rejects.toThrow(
+      /result schema/i,
+    );
+  });
+
+  it("rejects unexpected terminal result fields without echoing them", async () => {
+    const events = cloneSuccessfulEvents();
+    const result = events[4]!.result as Record<string, unknown>;
+    result.unexpectedPrivateSource = "private source fragment";
+
+    const error = await consumeEvidenceOpsStream(ndjsonResponse(events)).catch(
+      (caught) => caught,
+    );
+    expect(error).toBeInstanceOf(EvidenceOpsProtocolError);
+    expect(error.message).toMatch(/result schema/i);
+    expect(error.message).not.toMatch(/private|source fragment/i);
+  });
+
+  it("preserves a bounded AbortError from the NDJSON reader", async () => {
+    const response = new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.error(privateAbortError());
+        },
+      }),
+      { headers: { "Content-Type": "application/x-ndjson" } },
+    );
+
+    const error = await consumeEvidenceOpsStream(response).catch((caught) => caught);
+    expect(error.name).toBe("AbortError");
+    expect(error).not.toBeInstanceOf(EvidenceOpsProtocolError);
+    expect(error.message).not.toMatch(/private|reason/i);
+  });
+
   it("rejects a skipped sequence", async () => {
     const events = cloneSuccessfulEvents();
     events[1]!.sequence = 3;
@@ -348,6 +466,25 @@ describe("EvidenceOps browser protocol client", () => {
     });
     expect(error.message).toMatch(/422.*evidenceops_rejected/i);
     expect(error.message).not.toMatch(/private|stack|source fragment/i);
+  });
+
+  it("preserves a bounded AbortError while reading a pre-stream JSON body", async () => {
+    const response = new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.error(privateAbortError());
+        },
+      }),
+      {
+        status: 422,
+        headers: { "Content-Type": "application/json" },
+      },
+    );
+
+    const error = await consumeEvidenceOpsStream(response).catch((caught) => caught);
+    expect(error.name).toBe("AbortError");
+    expect(error).not.toBeInstanceOf(EvidenceOpsProtocolError);
+    expect(error.message).not.toMatch(/private|reason/i);
   });
 
   it("rejects malformed JSON and an incomplete final line without echoing it", async () => {
@@ -471,6 +608,21 @@ describe("EvidenceOps browser protocol client", () => {
     expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/evidenceops");
   });
 
+  it("preserves a bounded AbortError from the request fetch", async () => {
+    const fetchMock = vi.fn(async () => {
+      throw privateAbortError();
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const error = await runEvidenceOpsRequest({
+      request: { formatVersion: "evidenceops-request/v1" },
+      mode: "vertex-ai",
+    }).catch((caught) => caught);
+    expect(error.name).toBe("AbortError");
+    expect(error).not.toBeInstanceOf(EvidenceOpsProtocolError);
+    expect(error.message).not.toMatch(/private|reason/i);
+  });
+
   it("returns only validated, safe EvidenceOps runtime metadata", async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({
       status: "ok",
@@ -505,6 +657,18 @@ describe("EvidenceOps browser protocol client", () => {
     expect(fetchMock).toHaveBeenCalledWith("/health", expect.objectContaining({
       signal: controller.signal,
     }));
+  });
+
+  it("preserves a bounded AbortError from the health fetch", async () => {
+    const fetchMock = vi.fn(async () => {
+      throw privateAbortError();
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const error = await inspectEvidenceOpsRuntime().catch((caught) => caught);
+    expect(error.name).toBe("AbortError");
+    expect(error).not.toBeInstanceOf(EvidenceOpsProtocolError);
+    expect(error.message).not.toMatch(/private|reason/i);
   });
 
   it("rejects malformed runtime metadata with bounded information", async () => {

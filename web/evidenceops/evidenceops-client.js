@@ -73,6 +73,27 @@ function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+function boundedAbortError() {
+  const error = new Error("EvidenceOps operation was aborted.");
+  error.name = "AbortError";
+  return error;
+}
+
+function throwIfAborted(error, signal) {
+  if (signal?.aborted || (isRecord(error) && error.name === "AbortError")) {
+    throw boundedAbortError();
+  }
+}
+
+function createBodyReader(body, invalidMessage) {
+  try {
+    return body.getReader();
+  } catch (error) {
+    throwIfAborted(error);
+    throw protocolError(invalidMessage);
+  }
+}
+
 function mediaType(response) {
   return (response.headers?.get("content-type") ?? "")
     .split(";", 1)[0]
@@ -92,9 +113,57 @@ function isSafeString(value, maximumLength = SAFE_IDENTIFIER_LIMIT) {
   );
 }
 
+function isStringWithin(value, minimumLength, maximumLength = NDJSON_LINE_LIMIT) {
+  return (
+    typeof value === "string" &&
+    value.length >= minimumLength &&
+    value.length <= maximumLength
+  );
+}
+
+function isIdentifier(value) {
+  return isStringWithin(value, 1, 128) && /^[a-zA-Z0-9._:-]+$/.test(value);
+}
+
+function isDateTime(value) {
+  if (!isStringWithin(value, 1)) return false;
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?Z$/.exec(
+    value,
+  );
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12) return false;
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const daysInMonth = [
+    31,
+    leapYear ? 29 : 28,
+    31,
+    30,
+    31,
+    30,
+    31,
+    31,
+    30,
+    31,
+    30,
+    31,
+  ];
+  return day >= 1 && day <= daysInMonth[month - 1];
+}
+
 function hasOnlyKeys(value, allowedKeys) {
   const allowed = new Set(allowedKeys);
   return Object.keys(value).every((key) => allowed.has(key));
+}
+
+function hasExactKeys(value, requiredKeys, optionalKeys = []) {
+  if (!isRecord(value)) return false;
+  return (
+    requiredKeys.every((key) => Object.prototype.hasOwnProperty.call(value, key)) &&
+    hasOnlyKeys(value, [...requiredKeys, ...optionalKeys])
+  );
 }
 
 function isBoundedCount(value, { positive = false } = {}) {
@@ -118,7 +187,10 @@ function safeErrorCode(value) {
 async function readBoundedText(response, limit = JSON_BODY_LIMIT) {
   if (!response.body) return "";
 
-  const reader = response.body.getReader();
+  const reader = createBodyReader(
+    response.body,
+    "EvidenceOps returned an invalid response body.",
+  );
   const decoder = new TextDecoder("utf-8", { fatal: true });
   let byteCount = 0;
   let text = "";
@@ -144,6 +216,7 @@ async function readBoundedText(response, limit = JSON_BODY_LIMIT) {
     } catch {
       // The bounded error below remains the public failure surface.
     }
+    throwIfAborted(error);
     if (error instanceof EvidenceOpsProtocolError) throw error;
     throw protocolError("EvidenceOps returned an unreadable response body.");
   }
@@ -168,6 +241,7 @@ async function responseError(response) {
       );
       if (isRecord(body)) errorCode = safeErrorCode(body.error);
     } catch (error) {
+      throwIfAborted(error);
       if (error instanceof EvidenceOpsProtocolError) {
         return protocolError(
           `EvidenceOps returned HTTP ${response.status} (${errorCode}).`,
@@ -250,7 +324,8 @@ export async function inspectEvidenceOpsRuntime({ signal } = {}) {
       headers: { Accept: "application/json" },
       signal,
     });
-  } catch {
+  } catch (error) {
+    throwIfAborted(error, signal);
     throw protocolError("EvidenceOps runtime check failed.");
   }
 
@@ -269,51 +344,162 @@ export async function inspectEvidenceOpsRuntime({ signal } = {}) {
 }
 
 function validateUsage(value) {
-  if (!isRecord(value)) return false;
   const keys = ["promptTokenCount", "candidatesTokenCount", "totalTokenCount"];
-  if (!hasOnlyKeys(value, keys)) return false;
+  if (!hasExactKeys(value, [], keys)) return false;
   return Object.values(value).every(
-    (count) => Number.isInteger(count) && count >= 0,
+    (count) => Number.isSafeInteger(count) && count >= 0,
   );
 }
 
 function validateMapper(value, allowCompletionMetadata) {
-  if (!isRecord(value)) return false;
-  const allowedKeys = allowCompletionMetadata
-    ? ["provider", "mode", "model", "resolvedModelVersion", "usage"]
-    : ["provider", "mode", "model"];
+  const optionalKeys = allowCompletionMetadata
+    ? ["resolvedModelVersion", "usage"]
+    : [];
   if (
-    !hasOnlyKeys(value, allowedKeys) ||
+    !hasExactKeys(value, ["provider", "mode", "model"], optionalKeys) ||
     !MAPPER_PROVIDERS.has(value.provider) ||
     !MAPPER_MODES.has(value.mode) ||
-    !isSafeString(value.model) ||
-    (value.mode === "vertex-ai" && value.provider !== "google-vertex-ai") ||
-    (value.mode === "fixture" && value.provider !== "local-fixture")
+    !isStringWithin(value.model, 1)
   ) {
     return false;
   }
   if (
     value.resolvedModelVersion !== undefined &&
-    !isSafeString(value.resolvedModelVersion)
+    !isStringWithin(value.resolvedModelVersion, 1)
   ) {
     return false;
   }
   return value.usage === undefined || validateUsage(value.usage);
 }
 
+function validateRevision(value) {
+  return (
+    hasExactKeys(value, ["revision", "sourceIdentity", "semanticDigest"]) &&
+    Number.isSafeInteger(value.revision) &&
+    value.revision > 0 &&
+    isStringWithin(value.sourceIdentity, 1) &&
+    typeof value.semanticDigest === "string" &&
+    /^[a-f0-9]{64}$/.test(value.semanticDigest)
+  );
+}
+
+function validateOutput(value) {
+  return (
+    hasExactKeys(value, [
+      "outputId",
+      "kind",
+      "summary",
+      "dependsOnSource",
+      "parentOutputIds",
+      "status",
+    ]) &&
+    isIdentifier(value.outputId) &&
+    isStringWithin(value.kind, 1, 80) &&
+    isStringWithin(value.summary, 1, 500) &&
+    typeof value.dependsOnSource === "boolean" &&
+    Array.isArray(value.parentOutputIds) &&
+    value.parentOutputIds.length <= 12 &&
+    value.parentOutputIds.every(isIdentifier) &&
+    ["unaffected", "active", "retracted"].includes(value.status)
+  );
+}
+
+function validateOutcome(value) {
+  return (
+    hasExactKeys(value, ["decision", "reason", "retractedOutputIds"]) &&
+    value.decision === "RETRACT_DEPENDENTS" &&
+    value.reason === "SOURCE_SEMANTIC_SUPERSEDED" &&
+    Array.isArray(value.retractedOutputIds) &&
+    value.retractedOutputIds.length <= 12 &&
+    value.retractedOutputIds.every(isIdentifier)
+  );
+}
+
+function validateReceipt(value) {
+  return (
+    hasExactKeys(
+      value,
+      [
+        "receiptId",
+        "decision",
+        "reasonCodes",
+        "sourceIdentity",
+        "retractedOutputIds",
+        "scope",
+        "financialAuthority",
+      ],
+      ["supersedesSourceIdentity"],
+    ) &&
+    typeof value.receiptId === "string" &&
+    /^[a-f0-9]{64}$/.test(value.receiptId) &&
+    value.decision === "RETRACT_DEPENDENTS" &&
+    Array.isArray(value.reasonCodes) &&
+    value.reasonCodes.every((code) => isStringWithin(code, 1)) &&
+    isStringWithin(value.sourceIdentity, 1) &&
+    (value.supersedesSourceIdentity === undefined ||
+      isStringWithin(value.supersedesSourceIdentity, 1)) &&
+    Array.isArray(value.retractedOutputIds) &&
+    value.retractedOutputIds.length <= 12 &&
+    value.retractedOutputIds.every(isIdentifier) &&
+    value.scope === "data_use_only" &&
+    value.financialAuthority === false
+  );
+}
+
+function validateAuthority(value) {
+  return (
+    hasExactKeys(value, [
+      "scope",
+      "financialAuthority",
+      "canSign",
+      "canSettle",
+      "canMoveFunds",
+      "inputRetention",
+      "rawCustomerTextLogged",
+    ]) &&
+    value.scope === "data_use_only" &&
+    value.financialAuthority === false &&
+    value.canSign === false &&
+    value.canSettle === false &&
+    value.canMoveFunds === false &&
+    value.inputRetention === "none" &&
+    value.rawCustomerTextLogged === false
+  );
+}
+
 function validateResult(value) {
   return (
-    isRecord(value) &&
+    hasExactKeys(value, [
+      "formatVersion",
+      "runId",
+      "executedAt",
+      "workflowName",
+      "sourceKey",
+      "mapper",
+      "mapSummary",
+      "revisions",
+      "outputs",
+      "outcome",
+      "receipt",
+      "authority",
+    ]) &&
     value.formatVersion === "evidenceops-result/v1" &&
-    isRecord(value.mapper) &&
-    MAPPER_MODES.has(value.mapper.mode) &&
-    isRecord(value.outcome) &&
-    Array.isArray(value.outcome.retractedOutputIds) &&
-    value.outcome.retractedOutputIds.length <= 12 &&
-    value.outcome.retractedOutputIds.every((id) => isSafeString(id)) &&
-    isRecord(value.authority) &&
-    value.authority.scope === "data_use_only" &&
-    value.authority.financialAuthority === false
+    isStringWithin(value.runId, 1) &&
+    isDateTime(value.executedAt) &&
+    isStringWithin(value.workflowName, 1, 120) &&
+    isIdentifier(value.sourceKey) &&
+    validateMapper(value.mapper, true) &&
+    isStringWithin(value.mapSummary, 1, 500) &&
+    hasExactKeys(value.revisions, ["original", "corrected"]) &&
+    validateRevision(value.revisions.original) &&
+    validateRevision(value.revisions.corrected) &&
+    Array.isArray(value.outputs) &&
+    value.outputs.length >= 1 &&
+    value.outputs.length <= 12 &&
+    value.outputs.every(validateOutput) &&
+    validateOutcome(value.outcome) &&
+    validateReceipt(value.receipt) &&
+    validateAuthority(value.authority)
   );
 }
 
@@ -334,13 +520,10 @@ function parseEventLine(line) {
   if (!isSafeString(event.operationId)) {
     throw protocolError("EvidenceOps event operation ID was invalid.");
   }
-  if (!Number.isInteger(event.sequence) || event.sequence <= 0) {
+  if (!Number.isSafeInteger(event.sequence) || event.sequence <= 0) {
     throw protocolError("EvidenceOps event sequence was invalid.");
   }
-  if (
-    !isSafeString(event.occurredAt, 64) ||
-    !Number.isFinite(Date.parse(event.occurredAt))
-  ) {
+  if (!isDateTime(event.occurredAt)) {
     throw protocolError("EvidenceOps event timestamp was invalid.");
   }
   if (!Object.prototype.hasOwnProperty.call(EVENT_KEYS, event.type)) {
@@ -431,7 +614,10 @@ export async function consumeEvidenceOpsStream(response, onEvent) {
     throw protocolError("EvidenceOps stream body was unavailable.");
   }
 
-  const reader = response.body.getReader();
+  const reader = createBodyReader(
+    response.body,
+    "EvidenceOps stream body was unavailable.",
+  );
   const decoder = new TextDecoder("utf-8", { fatal: true });
   let buffer = "";
   let expectedSequence = 1;
@@ -530,6 +716,7 @@ export async function consumeEvidenceOpsStream(response, onEvent) {
     } catch {
       // Keep the bounded protocol error as the public failure surface.
     }
+    throwIfAborted(error);
     if (error instanceof EvidenceOpsProtocolError) throw error;
     throw protocolError("EvidenceOps stream could not be processed.");
   }
@@ -588,7 +775,8 @@ export async function runEvidenceOpsRequest({
       body,
       signal,
     });
-  } catch {
+  } catch (error) {
+    throwIfAborted(error, signal);
     throw protocolError("EvidenceOps request failed before a stream was received.");
   }
 

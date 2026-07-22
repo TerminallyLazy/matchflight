@@ -1,3 +1,6 @@
+import { readFile } from "node:fs/promises";
+
+import { chromium } from "@playwright/test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -6,6 +9,75 @@ import {
   createRequestFromDraft,
   moveOutput,
 } from "../web/evidenceops/workflow-editor.js";
+
+const workflowEditorSource = await readFile(
+  new URL("../web/evidenceops/workflow-editor.js", import.meta.url),
+  "utf8",
+);
+const evidenceOpsStyles = await readFile(
+  new URL("../web/evidenceops/evidenceops.css", import.meta.url),
+  "utf8",
+);
+const workflowEditorModuleUrl =
+  `data:text/javascript;base64,${Buffer.from(workflowEditorSource).toString("base64")}`;
+
+function workflowEditorHarness(): string {
+  return `<!doctype html>
+    <html lang="en">
+      <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <style>${evidenceOpsStyles}</style>
+      </head>
+      <body>
+        <main class="ops-shell">
+          <div class="intake-grid">
+            <section id="editor-view" class="experience-view form-panel">
+              <form id="evidence-form" novalidate>
+                <div class="field-row field-row--two">
+                  <label><span>Workflow name</span><input id="workflow-name" maxlength="120" required /></label>
+                  <label><span>Source key</span><input id="source-key" maxlength="128" pattern="[a-zA-Z0-9._:-]+" required /></label>
+                </div>
+                <div class="field-row field-row--two">
+                  <label><span>Original source</span><textarea id="original-source" maxlength="10000" required></textarea></label>
+                  <label><span>Corrected source</span><textarea id="corrected-source" maxlength="10000" required></textarea></label>
+                </div>
+                <div class="output-editor-heading">
+                  <div><span>Downstream outputs</span><p>One to twelve bounded candidates.</p></div>
+                  <button id="add-output" class="button button--quiet" type="button">Add output</button>
+                </div>
+                <div id="output-rows" class="output-rows"></div>
+                <p id="editor-status" class="form-status" role="status"></p>
+                <div class="form-actions">
+                  <button class="button button--primary" type="submit">Run live evidence check</button>
+                  <button id="clear-workflow" class="button button--quiet" type="button">Clear workflow</button>
+                </div>
+              </form>
+            </section>
+            <aside class="process-panel">Deterministic boundary</aside>
+          </div>
+        </main>
+        <script type="module">
+          import { createWorkflowEditor, SAMPLE_WORKFLOW } from "${workflowEditorModuleUrl}";
+          window.workflowEditor = createWorkflowEditor({
+            root: document.getElementById("editor-view"),
+            initialDraft: structuredClone(SAMPLE_WORKFLOW),
+          });
+          window.workflowEditorReady = true;
+        </script>
+      </body>
+    </html>`;
+}
+
+async function openWorkflowEditorPage(viewport = { width: 1200, height: 900 }) {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage({ viewport });
+  await page.setContent(workflowEditorHarness(), { waitUntil: "load" });
+  await page.waitForFunction(
+    () => Reflect.get(window, "workflowEditorReady") === true,
+  );
+  return { browser, page };
+}
 
 const {
   createExperienceState,
@@ -407,6 +479,130 @@ describe("EvidenceOps structured workflow draft", () => {
     expect(moved.every((row, rowIndex) => row !== SAMPLE_WORKFLOW.outputs[rowIndex]))
       .toBe(true);
     expect(SAMPLE_WORKFLOW.outputs).toEqual(before);
+  });
+
+  it("keeps focus on the moved output when it lands at either boundary", async () => {
+    const { browser, page } = await openWorkflowEditorPage();
+    const activeOutput = () => page.evaluate(() => {
+      const active = document.activeElement;
+      return {
+        tagName: active?.tagName,
+        field: active instanceof HTMLElement ? active.dataset.outputField : undefined,
+        index: active instanceof HTMLElement ? active.dataset.outputIndex : undefined,
+        value: active instanceof HTMLInputElement ? active.value : undefined,
+      };
+    });
+
+    try {
+      await page.locator(
+        '[data-output-index="1"][data-output-action="up"]',
+      ).click();
+      expect(await activeOutput()).toEqual({
+        tagName: "INPUT",
+        field: "outputId",
+        index: "0",
+        value: "account-note",
+      });
+
+      await page.setContent(workflowEditorHarness(), { waitUntil: "load" });
+      await page.waitForFunction(
+        () => Reflect.get(window, "workflowEditorReady") === true,
+      );
+      await page.locator(
+        '[data-output-index="1"][data-output-action="down"]',
+      ).click();
+      expect(await activeOutput()).toEqual({
+        tagName: "INPUT",
+        field: "outputId",
+        index: "2",
+        value: "account-note",
+      });
+    } finally {
+      await browser.close();
+    }
+  });
+
+  it("stacks rows before the editor container overflows at 901px", async () => {
+    const { browser, page } = await openWorkflowEditorPage({
+      width: 901,
+      height: 900,
+    });
+    const layout = () => page.evaluate(() => {
+      const outputRows = document.querySelector(".output-rows");
+      const outputRow = document.querySelector(".output-row");
+      const fields = document.querySelector(".output-row__fields");
+      const actions = document.querySelector(".output-row__actions");
+      if (!outputRows || !outputRow || !fields || !actions) {
+        throw new Error("Workflow editor layout is missing");
+      }
+      return {
+        document: {
+          clientWidth: document.documentElement.clientWidth,
+          scrollWidth: document.documentElement.scrollWidth,
+        },
+        outputRows: {
+          clientWidth: outputRows.clientWidth,
+          scrollWidth: outputRows.scrollWidth,
+        },
+        outputRow: {
+          clientWidth: outputRow.clientWidth,
+          scrollWidth: outputRow.scrollWidth,
+          columns: getComputedStyle(outputRow).gridTemplateColumns,
+        },
+        fields: {
+          clientWidth: fields.clientWidth,
+          scrollWidth: fields.scrollWidth,
+          columns: getComputedStyle(fields).gridTemplateColumns,
+        },
+        actions: {
+          clientWidth: actions.clientWidth,
+          firstButtonWidth: actions.querySelector("button")?.getBoundingClientRect().width,
+          columns: getComputedStyle(actions).gridTemplateColumns,
+        },
+        form: {
+          clientWidth: document.getElementById("evidence-form")?.clientWidth,
+          addButtonWidth: document.getElementById("add-output")?.getBoundingClientRect().width,
+        },
+      };
+    });
+
+    try {
+      const intermediate = await layout();
+      expect(intermediate.document.scrollWidth).toBeLessThanOrEqual(
+        intermediate.document.clientWidth,
+      );
+      expect(intermediate.outputRows.scrollWidth).toBeLessThanOrEqual(
+        intermediate.outputRows.clientWidth,
+      );
+      expect(intermediate.outputRow.scrollWidth).toBeLessThanOrEqual(
+        intermediate.outputRow.clientWidth,
+      );
+      expect(intermediate.fields.scrollWidth).toBeLessThanOrEqual(
+        intermediate.fields.clientWidth,
+      );
+      expect(intermediate.outputRow.columns.trim().split(/\s+/)).toHaveLength(1);
+      expect(intermediate.fields.columns.trim().split(/\s+/)).toHaveLength(1);
+
+      await page.setViewportSize({ width: 1440, height: 900 });
+      const desktop = await layout();
+      expect(desktop.outputRow.columns.trim().split(/\s+/)).toHaveLength(2);
+      expect(desktop.fields.columns.trim().split(/\s+/)).toHaveLength(3);
+      expect(desktop.actions.clientWidth).toBeLessThan(200);
+
+      await page.setViewportSize({ width: 760, height: 900 });
+      const compact = await layout();
+      expect(compact.outputRow.columns.trim().split(/\s+/)).toHaveLength(1);
+      expect(compact.fields.columns.trim().split(/\s+/)).toHaveLength(1);
+      expect(compact.actions.columns.trim().split(/\s+/)).toHaveLength(1);
+      expect(Math.abs(
+        compact.actions.clientWidth - (compact.actions.firstButtonWidth ?? 0),
+      )).toBeLessThanOrEqual(1);
+      expect(Math.abs(
+        (compact.form.clientWidth ?? 0) - (compact.form.addButtonWidth ?? 0),
+      )).toBeLessThanOrEqual(1);
+    } finally {
+      await browser.close();
+    }
   });
 
   it("creates fresh output rows with the bounded default kind", () => {

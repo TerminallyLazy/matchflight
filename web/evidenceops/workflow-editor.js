@@ -319,11 +319,11 @@ export function createWorkflowEditor({
     onChange(draft());
   }
 
-  function focusAction(index, action) {
-    const button = elements.outputRows.querySelector(
-      `[data-output-action="${action}"][data-output-index="${index}"]`,
+  function focusOutputId(index) {
+    const input = elements.outputRows.querySelector(
+      `[data-output-index="${index}"][data-output-field="outputId"]`,
     );
-    button?.focus();
+    input?.focus();
   }
 
   function addOutput() {
@@ -436,7 +436,7 @@ export function createWorkflowEditor({
     renderOutputs();
     setStatus(`Output moved ${action}.`);
     notifyChange();
-    focusAction(target, action);
+    focusOutputId(target);
   }, listenerOptions);
 
   elements.addOutput.addEventListener("click", addOutput, listenerOptions);

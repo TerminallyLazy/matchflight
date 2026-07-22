@@ -144,6 +144,17 @@
           <p id="workflow-result">Workflow</p>
         </div>
 
+        <section id="cascade-panel" class="cascade-panel" aria-labelledby="cascade-title" hidden>
+          <header class="section-heading">
+            <span>Validated correction / causal order</span>
+            <h2 id="cascade-title">Every affected decision changes with the source</h2>
+          </header>
+          <div id="source-diff" class="source-diff"></div>
+          <div id="cascade-graph" class="cascade-graph" role="img" aria-label="Validated correction dependency graph"></div>
+          <ol id="cascade-text" class="cascade-text" aria-label="Text correction cascade"></ol>
+          <button id="skip-cascade" class="text-button" type="button">Show final state</button>
+        </section>
+
         <div class="result-grid">
           <section class="lineage-panel" aria-labelledby="lineage-title">
             <header class="section-heading">

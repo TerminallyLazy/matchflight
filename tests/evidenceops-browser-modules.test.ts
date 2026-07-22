@@ -9,6 +9,10 @@ import {
   createRequestFromDraft,
   moveOutput,
 } from "../web/evidenceops/workflow-editor.js";
+import {
+  buildCascadeLayers,
+  createBoundedSourceDiff,
+} from "../web/evidenceops/cascade-renderer.js";
 
 const workflowEditorSource = await readFile(
   new URL("../web/evidenceops/workflow-editor.js", import.meta.url),
@@ -18,8 +22,14 @@ const evidenceOpsStyles = await readFile(
   new URL("../web/evidenceops/evidenceops.css", import.meta.url),
   "utf8",
 );
+const cascadeRendererSource = await readFile(
+  new URL("../web/evidenceops/cascade-renderer.js", import.meta.url),
+  "utf8",
+);
 const workflowEditorModuleUrl =
   `data:text/javascript;base64,${Buffer.from(workflowEditorSource).toString("base64")}`;
+const cascadeRendererModuleUrl =
+  `data:text/javascript;base64,${Buffer.from(cascadeRendererSource).toString("base64")}`;
 
 function workflowEditorHarness(): string {
   return `<!doctype html>
@@ -75,6 +85,69 @@ async function openWorkflowEditorPage(viewport = { width: 1200, height: 900 }) {
   await page.setContent(workflowEditorHarness(), { waitUntil: "load" });
   await page.waitForFunction(
     () => Reflect.get(window, "workflowEditorReady") === true,
+  );
+  return { browser, page };
+}
+
+function cascadeRendererHarness(
+  request: unknown,
+  result: unknown,
+  reducedMotion = true,
+): string {
+  const payload = Buffer.from(JSON.stringify({ request, result })).toString("base64");
+  return `<!doctype html>
+    <html lang="en">
+      <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <style>${evidenceOpsStyles}</style>
+      </head>
+      <body>
+        <main class="ops-shell">
+          <section id="cascade-panel" class="cascade-panel" aria-labelledby="cascade-title">
+            <header class="section-heading">
+              <span>Validated correction / causal order</span>
+              <h2 id="cascade-title">Every affected decision changes with the source</h2>
+            </header>
+            <div id="source-diff" class="source-diff"></div>
+            <div id="cascade-graph" class="cascade-graph" role="img" aria-label="Validated correction dependency graph"></div>
+            <ol id="cascade-text" class="cascade-text" aria-label="Text correction cascade"></ol>
+            <button id="skip-cascade" class="text-button" type="button">Show final state</button>
+          </section>
+        </main>
+        <script type="module">
+          import { renderCascade } from "${cascadeRendererModuleUrl}";
+          const payload = JSON.parse(atob("${payload}"));
+          window.cascadeCompleteCount = 0;
+          window.cascadeHandle = renderCascade({
+            root: document.getElementById("cascade-panel"),
+            request: payload.request,
+            result: payload.result,
+            reducedMotion: ${String(reducedMotion)},
+            onComplete() {
+              window.cascadeCompleteCount += 1;
+            },
+          });
+          window.cascadeRendererReady = true;
+        </script>
+      </body>
+    </html>`;
+}
+
+async function openCascadeRendererPage(
+  request: unknown,
+  result: unknown,
+  viewport = { width: 1200, height: 900 },
+  reducedMotion = true,
+) {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage({ viewport });
+  await page.setContent(
+    cascadeRendererHarness(request, result, reducedMotion),
+    { waitUntil: "load" },
+  );
+  await page.waitForFunction(
+    () => Reflect.get(window, "cascadeRendererReady") === true,
   );
   return { browser, page };
 }
@@ -237,6 +310,33 @@ const failedEvents = [
   },
 ];
 
+const validatedRequest = {
+  formatVersion: "evidenceops-request/v1",
+  workflowName: "Customer renewal quote",
+  sourceKey: "pricing-policy",
+  originalSource: "Annual plan: $1,200. Renewal discount: 15%.",
+  correctedSource: "Annual plan: $1,200. Renewal discount: 10%.",
+  downstreamOutputs: [
+    {
+      outputId: "renewal-email",
+      kind: "customer-message",
+      summary: "Quoted superseded discount",
+    },
+    {
+      outputId: "account-note",
+      kind: "crm-note",
+      summary: "Recorded discounted total",
+    },
+    {
+      outputId: "forecast-rollup",
+      kind: "forecast",
+      summary: "Included renewal value",
+    },
+  ],
+};
+
+const validatedResult = structuredClone(successfulEvents[4].result);
+
 function cloneSuccessfulEvents(): Array<Record<string, unknown>> {
   return structuredClone(successfulEvents) as Array<Record<string, unknown>>;
 }
@@ -266,6 +366,440 @@ function ndjsonResponse(
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+describe("EvidenceOps validated correction cascade", () => {
+  it("orders direct before transitive retractions", () => {
+    expect(buildCascadeLayers(validatedResult)).toEqual([
+      ["renewal-email"],
+      ["account-note"],
+      ["forecast-rollup"],
+    ]);
+  });
+
+  it("keeps unaffected outputs visible outside the cascade", () => {
+    const result = structuredClone(validatedResult);
+    result.outputs.push({
+      outputId: "unrelated-note",
+      kind: "note",
+      summary: "Not pricing dependent",
+      dependsOnSource: false,
+      parentOutputIds: [],
+      status: "unaffected",
+    });
+    expect(buildCascadeLayers(result)).toEqual([
+      ["renewal-email"],
+      ["account-note"],
+      ["forecast-rollup"],
+    ]);
+  });
+
+  it("places branching dependencies in the first eligible layer", () => {
+    const result = structuredClone(validatedResult);
+    result.outputs = [
+      result.outputs[0],
+      {
+        ...result.outputs[1],
+        parentOutputIds: ["renewal-email"],
+      },
+      {
+        ...result.outputs[2],
+        outputId: "owner-alert",
+        parentOutputIds: ["renewal-email"],
+      },
+      {
+        ...result.outputs[2],
+        outputId: "forecast-rollup",
+        parentOutputIds: ["account-note", "owner-alert"],
+      },
+    ];
+
+    expect(buildCascadeLayers(result)).toEqual([
+      ["renewal-email"],
+      ["account-note", "owner-alert"],
+      ["forecast-rollup"],
+    ]);
+  });
+
+  it("keeps multiple direct nodes in result output order", () => {
+    const result = structuredClone(validatedResult);
+    result.outputs = [
+      {
+        ...result.outputs[2],
+        outputId: "direct-second",
+        dependsOnSource: true,
+        parentOutputIds: [],
+      },
+      {
+        ...result.outputs[1],
+        outputId: "joined-output",
+        parentOutputIds: ["direct-second", "direct-first"],
+      },
+      {
+        ...result.outputs[0],
+        outputId: "direct-first",
+      },
+    ];
+
+    expect(buildCascadeLayers(result)).toEqual([
+      ["direct-second", "direct-first"],
+      ["joined-output"],
+    ]);
+  });
+
+  it("returns no cascade layers when no output was retracted", () => {
+    const result = structuredClone(validatedResult);
+    result.outputs = result.outputs.map((output) => ({
+      ...output,
+      dependsOnSource: false,
+      status: "unaffected",
+    }));
+    result.outcome.retractedOutputIds = [];
+    result.receipt.retractedOutputIds = [];
+
+    expect(buildCascadeLayers(result)).toEqual([]);
+  });
+
+  it("rejects an unknown parent clearly", () => {
+    const result = structuredClone(validatedResult);
+    result.outputs[1].parentOutputIds = ["unknown-output"];
+
+    expect(() => buildCascadeLayers(result)).toThrow(/unknown parent/i);
+  });
+
+  it("rejects an unresolved or cyclic retracted graph with the exact message", () => {
+    const result = structuredClone(validatedResult);
+    result.outputs = [
+      {
+        ...result.outputs[0],
+        dependsOnSource: false,
+        parentOutputIds: ["account-note"],
+      },
+      {
+        ...result.outputs[1],
+        parentOutputIds: ["renewal-email"],
+      },
+    ];
+
+    expect(() => buildCascadeLayers(result)).toThrow(
+      "Validated result contains an unresolved dependency graph",
+    );
+  });
+
+  it("uses stable result output order to break ties within a layer", () => {
+    const result = structuredClone(validatedResult);
+    result.outputs = [
+      result.outputs[0],
+      {
+        ...result.outputs[2],
+        outputId: "z-last-by-label",
+        parentOutputIds: ["renewal-email"],
+      },
+      {
+        ...result.outputs[1],
+        outputId: "a-first-by-label",
+        parentOutputIds: ["renewal-email"],
+      },
+    ];
+
+    expect(buildCascadeLayers(result)).toEqual([
+      ["renewal-email"],
+      ["z-last-by-label", "a-first-by-label"],
+    ]);
+  });
+
+  it("ignores unaffected and active parents only when a retracted path seeds the node", () => {
+    const result = structuredClone(validatedResult);
+    result.outputs = [
+      result.outputs[0],
+      {
+        ...result.outputs[1],
+        outputId: "unaffected-parent",
+        parentOutputIds: [],
+        status: "unaffected",
+      },
+      {
+        ...result.outputs[1],
+        outputId: "active-parent",
+        parentOutputIds: [],
+        status: "active",
+      },
+      {
+        ...result.outputs[2],
+        parentOutputIds: [
+          "unaffected-parent",
+          "renewal-email",
+          "active-parent",
+        ],
+      },
+    ];
+
+    expect(buildCascadeLayers(result)).toEqual([
+      ["renewal-email"],
+      ["forecast-rollup"],
+    ]);
+
+    result.outputs[3].parentOutputIds = ["unaffected-parent", "active-parent"];
+    expect(() => buildCascadeLayers(result)).toThrow(
+      "Validated result contains an unresolved dependency graph",
+    );
+  });
+
+  it("rejects duplicate, oversized, and unbounded output identifiers", () => {
+    const duplicate = structuredClone(validatedResult);
+    duplicate.outputs[1].outputId = "renewal-email";
+    expect(() => buildCascadeLayers(duplicate)).toThrow(/unique/i);
+
+    const tooMany = structuredClone(validatedResult);
+    tooMany.outputs = Array.from({ length: 13 }, (_, index) => ({
+      ...tooMany.outputs[0],
+      outputId: `output-${index}`,
+    }));
+    expect(() => buildCascadeLayers(tooMany)).toThrow(/at most 12/i);
+
+    const longId = structuredClone(validatedResult);
+    longId.outputs[0].outputId = "o".repeat(129);
+    expect(() => buildCascadeLayers(longId)).toThrow(/bounded identifier/i);
+  });
+
+  it("bounds long source context without model interpretation", () => {
+    const original = `${"A".repeat(200)}15%${"B".repeat(200)}`;
+    const corrected = `${"A".repeat(200)}10%${"B".repeat(200)}`;
+    const diff = createBoundedSourceDiff(original, corrected, 40);
+    expect(diff.original.changed).toBe("5");
+    expect(diff.corrected.changed).toBe("0");
+    expect(diff.original.before.length).toBeLessThanOrEqual(40);
+    expect(diff.original.after.length).toBeLessThanOrEqual(40);
+  });
+
+  it("represents identical strings with empty changed spans", () => {
+    expect(createBoundedSourceDiff("same source", "same source", 20)).toEqual({
+      original: {
+        before: "same source",
+        changed: "",
+        after: "",
+        full: "same source",
+      },
+      corrected: {
+        before: "same source",
+        changed: "",
+        after: "",
+        full: "same source",
+      },
+    });
+  });
+
+  it("keeps empty insertion and deletion spans exact", () => {
+    const deletion = createBoundedSourceDiff("abcXdef", "abcdef");
+    expect(deletion.original).toMatchObject({
+      before: "abc",
+      changed: "X",
+      after: "def",
+    });
+    expect(deletion.corrected.changed).toBe("");
+
+    const insertion = createBoundedSourceDiff("abcdef", "abcXdef");
+    expect(insertion.original.changed).toBe("");
+    expect(insertion.corrected).toMatchObject({
+      before: "abc",
+      changed: "X",
+      after: "def",
+    });
+  });
+
+  it.each([
+    -1,
+    0.5,
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    1_001,
+  ])("rejects invalid or excessive diff context %s", (contextLength) => {
+    expect(() => createBoundedSourceDiff("old", "new", contextLength)).toThrow(
+      /context length/i,
+    );
+  });
+
+  it("accepts zero and the maximum bounded diff context", () => {
+    const zero = createBoundedSourceDiff("old", "new", 0);
+    expect(zero.original.before).toBe("");
+    expect(zero.original.after).toBe("");
+    expect(createBoundedSourceDiff("old", "new", 1_000).original.full).toBe("old");
+  });
+
+  it("requires source strings and returns only exact source spans plus full text", () => {
+    expect(() => createBoundedSourceDiff(null, "new")).toThrow(/strings/i);
+    expect(() => createBoundedSourceDiff("old", undefined)).toThrow(/strings/i);
+
+    const original = "Policy says <strong>fifteen percent</strong>.";
+    const corrected = "Policy says <strong>ten percent</strong>.";
+    const diff = createBoundedSourceDiff(original, corrected);
+    expect(Object.keys(diff)).toEqual(["original", "corrected"]);
+    expect(Object.keys(diff.original)).toEqual(["before", "changed", "after", "full"]);
+    expect(diff.original.full).toBe(original);
+    expect(diff.corrected.full).toBe(corrected);
+    expect(diff).not.toHaveProperty("summary");
+  });
+
+  it("renders user strings as text, shows unaffected outputs, and completes once", async () => {
+    const request = structuredClone(validatedRequest);
+    request.originalSource = '<script>window.cascadeInjected = true</script>15%';
+    request.correctedSource = '<script>window.cascadeInjected = true</script>10%';
+    const result = structuredClone(validatedResult);
+    result.outputs[0].summary = '<img src=x onerror="window.cascadeInjected = true">';
+    result.outputs.push({
+      outputId: "unrelated-note",
+      kind: "note",
+      summary: "Not pricing dependent",
+      dependsOnSource: false,
+      parentOutputIds: [],
+      status: "unaffected",
+    });
+    const { browser, page } = await openCascadeRendererPage(request, result);
+
+    try {
+      expect(await page.locator("#cascade-panel img, #cascade-panel script").count()).toBe(0);
+      expect(await page.locator(".cascade-output__summary").first().textContent())
+        .toBe(result.outputs[0].summary);
+      expect(await page.locator(".source-diff__full pre").first().textContent())
+        .toBe(request.originalSource);
+      expect(await page.locator(".cascade-unaffected .cascade-output").count()).toBe(1);
+      expect(await page.locator("#cascade-text li").count()).toBe(result.outputs.length);
+      expect(await page.locator("#cascade-text").textContent())
+        .toContain("Depends on output renewal-email");
+      expect(await page.locator(".cascade-output[data-status='retracted']").count()).toBe(3);
+      expect(await page.locator(".cascade-output[data-status='unaffected']").count()).toBe(1);
+      expect(await page.evaluate(() => Reflect.get(window, "cascadeInjected"))).toBeUndefined();
+      expect(await page.evaluate(() => Reflect.get(window, "cascadeCompleteCount"))).toBe(1);
+
+      await page.evaluate(() => {
+        const handle = Reflect.get(window, "cascadeHandle");
+        handle.finish();
+        handle.finish();
+        handle.cleanup();
+      });
+      expect(await page.evaluate(() => Reflect.get(window, "cascadeCompleteCount"))).toBe(1);
+    } finally {
+      await browser.close();
+    }
+  });
+
+  it("uses only safe DOM construction APIs for rendered result strings", () => {
+    expect(cascadeRendererSource).not.toMatch(/\.innerHTML\b|insertAdjacentHTML/);
+    expect(cascadeRendererSource).toMatch(/\.textContent\s*=/);
+  });
+
+  it("keeps the cascade readable without horizontal overflow at target widths", async () => {
+    const result = structuredClone(validatedResult);
+    const longId = "r".repeat(128);
+    result.outputs[0].outputId = longId;
+    result.outputs[0].summary = "S".repeat(500);
+    result.outputs[1].parentOutputIds = [longId];
+    result.outcome.retractedOutputIds[0] = longId;
+    result.receipt.retractedOutputIds[0] = longId;
+    const { browser, page } = await openCascadeRendererPage(
+      validatedRequest,
+      result,
+      { width: 1440, height: 900 },
+    );
+
+    try {
+      for (const width of [1440, 901, 760, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        const layout = await page.evaluate(() => {
+          const selectors = [
+            ".cascade-panel",
+            ".source-diff",
+            ".cascade-graph",
+            ".cascade-text",
+          ];
+          return {
+            documentClientWidth: document.documentElement.clientWidth,
+            documentScrollWidth: document.documentElement.scrollWidth,
+            regions: selectors.map((selector) => {
+              const element = document.querySelector(selector);
+              if (!(element instanceof HTMLElement)) {
+                throw new Error(`Missing cascade region: ${selector}`);
+              }
+              return {
+                selector,
+                clientWidth: element.clientWidth,
+                scrollWidth: element.scrollWidth,
+              };
+            }),
+          };
+        });
+
+        expect(layout.documentScrollWidth, `${width}px document overflow`)
+          .toBeLessThanOrEqual(layout.documentClientWidth);
+        for (const region of layout.regions) {
+          expect(region.scrollWidth, `${width}px overflow in ${region.selector}`)
+            .toBeLessThanOrEqual(region.clientWidth + 1);
+        }
+      }
+    } finally {
+      await browser.close();
+    }
+  });
+
+  it("exposes a prompt final-state handle while a normal animation is pending", async () => {
+    const { browser, page } = await openCascadeRendererPage(
+      validatedRequest,
+      validatedResult,
+      { width: 1200, height: 900 },
+      false,
+    );
+
+    try {
+      expect(await page.evaluate(() => Reflect.get(window, "cascadeCompleteCount"))).toBe(0);
+      await page.evaluate(() => Reflect.get(window, "cascadeHandle").finish());
+      expect(await page.evaluate(() => Reflect.get(window, "cascadeCompleteCount"))).toBe(1);
+      await page.waitForTimeout(1_400);
+      expect(await page.evaluate(() => Reflect.get(window, "cascadeCompleteCount"))).toBe(1);
+    } finally {
+      await browser.close();
+    }
+  });
+
+  it("keeps a twelve-layer animation below the 1.5 second bound", async () => {
+    const result = structuredClone(validatedResult);
+    result.outputs = Array.from({ length: 12 }, (_, index) => ({
+      outputId: `output-${index + 1}`,
+      kind: "agent-output",
+      summary: `Bounded output ${index + 1}`,
+      dependsOnSource: index === 0,
+      parentOutputIds: index === 0 ? [] : [`output-${index}`],
+      status: "retracted",
+    }));
+    result.outcome.retractedOutputIds = result.outputs.map(({ outputId }) => outputId);
+    result.receipt.retractedOutputIds = [...result.outcome.retractedOutputIds];
+    const { browser, page } = await openCascadeRendererPage(
+      validatedRequest,
+      result,
+      { width: 1200, height: 900 },
+      false,
+    );
+
+    try {
+      const timing = await page.locator(".cascade-output--animated").evaluateAll(
+        (nodes) => nodes.map((node) => {
+          if (!(node instanceof HTMLElement)) throw new Error("Missing animated node");
+          const style = getComputedStyle(node);
+          return {
+            delayMs: Number.parseFloat(node.style.getPropertyValue("--cascade-delay")),
+            durationMs: Number.parseFloat(style.animationDuration) * 1_000,
+          };
+        }),
+      );
+      expect(timing).toHaveLength(12);
+      expect(Math.max(...timing.map(({ delayMs }) => delayMs))).toBe(990);
+      expect(Math.max(...timing.map(({ delayMs, durationMs }) =>
+        delayMs + durationMs))).toBeLessThan(1_500);
+      await page.evaluate(() => Reflect.get(window, "cascadeHandle").finish());
+      expect(await page.evaluate(() => Reflect.get(window, "cascadeCompleteCount"))).toBe(1);
+    } finally {
+      await browser.close();
+    }
+  });
 });
 
 describe("EvidenceOps structured workflow draft", () => {

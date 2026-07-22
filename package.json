@@ -2,7 +2,7 @@
   "name": "@sentinel/matchflight",
   "version": "0.1.0",
   "private": true,
-  "description": "Correction-aware evidence lineage for TxLINE-driven agents",
+  "description": "Correction-aware evidence lineage for autonomous agents",
   "type": "module",
   "bin": {
     "matchflight": "./dist/cli.js"
@@ -15,7 +15,8 @@
   },
   "files": [
     "dist",
-    "public"
+    "public",
+    "web"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
@@ -31,12 +32,15 @@
     "demo:all": "tsx src/demo.ts",
     "generate:static-demo": "tsx src/static-demo-cli.ts",
     "serve": "tsx src/cli.ts serve --input fixtures/correction-goal.ndjson --step-ms 900 --port 4174",
+    "dev:evidenceops": "tsx src/cli.ts serve-evidenceops --fixture --port 4176",
+    "start:evidenceops": "node dist/cli.js serve-evidenceops",
     "start": "tsx src/cli.ts serve --input fixtures/correction-goal.ndjson --host 0.0.0.0"
   },
   "engines": {
     "node": ">=22"
   },
   "dependencies": {
+    "@google/genai": "^2.13.0",
     "zod": "^4.1.12"
   },
   "devDependencies": {

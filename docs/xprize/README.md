@@ -1,0 +1,72 @@
+# MatchFlight EvidenceOps — Build with Gemini XPRIZE workbench
+
+Status: implementation candidate, not yet a competition submission or deployed Google Cloud proof.
+
+MatchFlight EvidenceOps helps small businesses find every AI-generated output that should be withdrawn when a source changes. Gemini on Vertex AI proposes a bounded dependency map. MatchFlight then performs ID validation, topology validation, revision ordering, and direct/transitive retraction in deterministic code. The system has no signing, settlement, custody, payment, or financial authority.
+
+## Current proof
+
+- Generic evidence-revision core with deterministic SHA-256 receipts.
+- Gemini mapper implemented with the current `@google/genai` SDK and structured JSON output.
+- Explicit local fixture mapper; production does not silently fall back to it.
+- Server-only EvidenceOps UI mounted separately from MatchFlight's immutable static public proof.
+- Same-origin API boundary, optional bearer capability, 1 MiB request cap, bounded field lengths, and a 12-output maximum.
+- Structured operation records contain digests, provenance, counts, latency, and token usage—not submitted source text.
+- Container and guarded Cloud Run deployment script.
+
+## Run the explicit local fixture
+
+```bash
+npm ci
+npm run dev:evidenceops
+```
+
+Open `http://127.0.0.1:4176/evidenceops/`. The runtime badge must read `LOCAL FIXTURE · DETERMINISTIC`; local fixture results are not evidence that Gemini or Google Cloud ran.
+
+## Run against Vertex AI
+
+Authenticate with Application Default Credentials, enable Vertex AI in a purpose-specific Google Cloud project, and run:
+
+```bash
+GOOGLE_CLOUD_PROJECT=your-purpose-specific-project \
+GOOGLE_CLOUD_LOCATION=us-central1 \
+npm run build
+
+GOOGLE_CLOUD_PROJECT=your-purpose-specific-project \
+GOOGLE_CLOUD_LOCATION=us-central1 \
+node dist/cli.js serve-evidenceops
+```
+
+Before a run, the runtime badge reports only that Vertex AI is configured. After a successful run, it changes to `VERTEX AI COMPLETED`. The returned `mapper` object must report `google-vertex-ai`, `vertex-ai`, and the configured Gemini model before recording submission evidence.
+
+## Cloud Run gate
+
+The deployment script refuses to infer a project or runtime identity. Before running it:
+
+1. Create or select a purpose-specific project with billing.
+2. Enable Cloud Run, Cloud Build, Artifact Registry, and Vertex AI APIs.
+3. Create a dedicated runtime service account and grant only `roles/aiplatform.user` plus any platform-minimum role required by the selected deployment flow.
+4. Decide deliberately whether the time-bounded demo is public. The default is authenticated.
+5. If using the app's bearer capability, store it in Secret Manager and pass only the secret name.
+
+```bash
+MATCHFLIGHT_GCP_PROJECT=your-purpose-specific-project \
+MATCHFLIGHT_RUNTIME_SERVICE_ACCOUNT=matchflight-runtime@your-purpose-specific-project.iam.gserviceaccount.com \
+MATCHFLIGHT_PUBLIC_DEMO=false \
+./scripts/deploy-evidenceops-cloud-run.sh
+```
+
+Do not treat a successful local build or fixture run as completion of this gate.
+
+## Submission evidence still required
+
+- Owner attestation for the new-business eligibility boundary.
+- A real Vertex AI run and Cloud Run revision URL in the purpose-specific project.
+- Sanitized Cloud Logging excerpts proving Gemini model provenance, request counts, latency, and token usage.
+- Real external customer interactions, usage, revenue, and expenses entered in the ledgers under `docs/xprize/evidence/`.
+- A final public demo captured from the deployed revision.
+- Submission text reconciled to actual evidence; all `[UNPROVED]` markers resolved or disclosed.
+
+Competition references: [challenge page](https://xprize.devpost.com/), [rules](https://xprize.devpost.com/rules), and [FAQ](https://xprize.devpost.com/details/faq).
+
+See also the [lean plan](lean-plan.md), [eligibility ledger](eligibility-ledger.md), [submission draft](submission-draft.md), [three-minute demo script](demo-script.md), and [logging contract](logging-and-metrics.md).

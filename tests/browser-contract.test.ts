@@ -56,6 +56,8 @@ describe("browser demo contract", () => {
     expect(await sha256Text(canonicalJson(body))).toBe(integrity.checksum);
     expect(canonicalJson({ z: undefined, b: [2, { y: true, a: null }], a: 1 }))
       .toBe('{"a":1,"b":[2,{"a":null,"y":true}]}');
+    expect(canonicalJson(JSON.parse('{"__proto__":{"tainted":true},"safe":true}')))
+      .toBe('{"__proto__":{"tainted":true},"safe":true}');
   });
 
   it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(

@@ -1,0 +1,47 @@
+# Three-minute demo script
+
+Use the deployed Vertex AI revision. Do not record the local fixture as the competition proof.
+
+## 0:00–0:25 — problem and boundary
+
+Show the EvidenceOps intake page and runtime badge.
+
+“A corrected source can invalidate several AI decisions. Gemini maps the likely dependency chain; MatchFlight validates and enforces the correction outside the model. This is data-use infrastructure with no signing, settlement, custody, or financial authority.”
+
+Before the run, the runtime badge must visibly report Vertex AI as configured. After the completed check, it must change to `VERTEX AI COMPLETED` with the configured Gemini model.
+
+## 0:25–0:55 — bounded input
+
+Show the renewal sample: pricing policy changes from a 15% to a 10% discount; candidate outputs are renewal email, account note, and forecast rollup.
+
+Point out the public/sanitized-input notice and 12-output limit. Click **Run evidence check** once.
+
+## 0:55–1:35 — model versus deterministic core
+
+On the result view, say:
+
+“Gemini proposed the direct and parent-output links using structured JSON. MatchFlight rejected any unknown, omitted, duplicate, self-referential, or cyclic graph before it could act.”
+
+Show the mapper provenance and mapper summary. Do not claim Gemini made the retraction decision.
+
+## 1:35–2:10 — correction cascade
+
+Show revision 1 superseded by revision 2 and the three retracted outputs.
+
+“The renewal email directly depended on the old pricing policy. The account note and forecast rollup were transitive dependents, so all three are withdrawn by deterministic lineage.”
+
+Show `RETRACT_DEPENDENTS` and `SOURCE_SEMANTIC_SUPERSEDED` in the receipt.
+
+## 2:10–2:35 — logs and privacy
+
+Open operation metadata.
+
+“The operation record contains correlation ID, model provenance, counts, latency, and token usage. It does not contain the submitted source text.”
+
+Briefly show the corresponding sanitized Cloud Logging entry in a second tab or split screen.
+
+## 2:35–3:00 — business proof
+
+“Our first offer is a fixed-scope evidence-integrity sprint for small-business AI workflows. We have `[REAL EXTERNAL USER COUNT]`, `$[REAL REVENUE]` in verified revenue, and `$[REAL EXPENSES]` in recorded expenses.”
+
+Only say those numbers if reconciled to primary evidence. End on the authority strip and deployed URL.

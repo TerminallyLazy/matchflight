@@ -1,10 +1,21 @@
 import { createReadStream, existsSync } from "node:fs";
-import { timingSafeEqual } from "node:crypto";
+import { randomUUID, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { extname, join, resolve } from "node:path";
 import { MatchFlightEngine } from "./engine.js";
+import { ZodError } from "zod";
+import { sha256Json } from "./canonical.js";
+import {
+  createEvidenceOpsOperationLog,
+  EvidenceOpsRejectedError,
+  runEvidenceOps,
+} from "./evidence-ops.js";
+import type {
+  EvidenceMapper,
+  EvidenceOpsOperationLog,
+} from "./evidence-ops-contracts.js";
 import { projectPredictionResolution } from "./prediction-resolution.js";
 import { parseNdjson } from "./storage.js";
 
@@ -60,11 +71,16 @@ function serveStatic(response: ServerResponse, publicDir: string, pathname: stri
     ".html": "text/html; charset=utf-8",
     ".css": "text/css; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".txt": "text/plain; charset=utf-8",
+    ".woff2": "font/woff2",
   };
   response.writeHead(200, {
     "Content-Type": contentTypes[extname(fullPath)] ?? "application/octet-stream",
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
     "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   });
   createReadStream(fullPath).pipe(response);
@@ -75,10 +91,14 @@ export async function startServer(options: {
   port?: number;
   host?: string;
   publicDir?: string;
+  evidenceOpsPublicDir?: string;
   engine?: MatchFlightEngine;
   mode?: "empty" | "synthetic-replay" | "txline-live";
   stepMs?: number;
   writeToken?: string;
+  evidenceMapper?: EvidenceMapper;
+  evidenceOpsAccessToken?: string;
+  evidenceOpsLogger?: (record: EvidenceOpsOperationLog) => void;
 } = {}): Promise<{ close: () => Promise<void>; url: string }> {
   const engine = options.engine ?? new MatchFlightEngine();
   let replayInputs: unknown[] = [];
@@ -91,6 +111,8 @@ export async function startServer(options: {
   const host = options.host ?? "127.0.0.1";
   const port = options.port ?? 4174;
   const publicDir = options.publicDir ?? join(process.cwd(), "public");
+  const evidenceOpsPublicDir =
+    options.evidenceOpsPublicDir ?? join(process.cwd(), "web", "evidenceops");
   const server = createServer(async (request, response) => {
     try {
       const url = new URL(request.url ?? "/", `http://${request.headers.host ?? "localhost"}`);
@@ -104,6 +126,15 @@ export async function startServer(options: {
           inputCount: report.inputCount,
           reportFingerprint: report.reportFingerprint,
           replayError,
+          evidenceOps: options.evidenceMapper
+            ? {
+                configured: true,
+                liveCallVerified: false,
+                provider: options.evidenceMapper.descriptor.provider,
+                mode: options.evidenceMapper.descriptor.mode,
+                model: options.evidenceMapper.descriptor.model,
+              }
+            : { configured: false, liveCallVerified: false },
         });
         return;
       }
@@ -142,7 +173,98 @@ export async function startServer(options: {
         json(response, 201, engine.registerOutput(await readBody(request)));
         return;
       }
+      if (request.method === "POST" && url.pathname === "/api/evidenceops") {
+        if (!options.evidenceMapper) {
+          json(response, 503, { error: "evidenceops_unavailable" });
+          return;
+        }
+        if (!isSameHostOrigin(request)) {
+          json(response, 403, { error: "forbidden" });
+          return;
+        }
+        if (
+          options.evidenceOpsAccessToken &&
+          !hasWriteCapability(request, options.evidenceOpsAccessToken)
+        ) {
+          json(response, 403, { error: "forbidden" });
+          return;
+        }
+        if (!(request.headers["content-type"] ?? "").toLowerCase().startsWith("application/json")) {
+          json(response, 415, { error: "application_json_required" });
+          return;
+        }
+        const startedAt = Date.now();
+        const body = await readBody(request);
+        const requestDigest = sha256Json(body);
+        const fallbackRunId =
+          `evidenceops-${requestDigest.slice(0, 12)}-${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+        const candidateOutputCount =
+          typeof body === "object" &&
+          body !== null &&
+          Array.isArray((body as { downstreamOutputs?: unknown }).downstreamOutputs)
+            ? (body as { downstreamOutputs: unknown[] }).downstreamOutputs.length
+            : 0;
+        try {
+          const result = await runEvidenceOps(body, { mapper: options.evidenceMapper });
+          const record = createEvidenceOpsOperationLog({
+            event: "evidenceops.completed",
+            runId: result.runId,
+            requestDigest,
+            mapper: options.evidenceMapper.descriptor,
+            candidateOutputCount,
+            durationMs: Date.now() - startedAt,
+            result,
+          });
+          (options.evidenceOpsLogger ?? ((entry) => console.info(JSON.stringify(entry))))(record);
+          json(response, 200, result);
+        } catch (error) {
+          const record = createEvidenceOpsOperationLog({
+            event: "evidenceops.failed",
+            runId: fallbackRunId,
+            requestDigest,
+            mapper: options.evidenceMapper.descriptor,
+            candidateOutputCount,
+            durationMs: Date.now() - startedAt,
+            error,
+          });
+          (options.evidenceOpsLogger ?? ((entry) => console.info(JSON.stringify(entry))))(record);
+          const rejected =
+            error instanceof EvidenceOpsRejectedError || error instanceof ZodError;
+          json(response, rejected ? 422 : 502, {
+            error: rejected ? "evidenceops_rejected" : "evidence_mapper_unavailable",
+            message: rejected
+              ? "The request or proposed dependency map did not pass deterministic validation."
+              : "The evidence mapper did not complete; no retraction was performed.",
+            runId: fallbackRunId,
+          });
+        }
+        return;
+      }
       if (request.method === "GET") {
+        if (url.pathname === "/evidenceops") {
+          response.writeHead(308, {
+            Location: "/evidenceops/",
+            "Cache-Control": "no-store",
+          });
+          response.end();
+          return;
+        }
+        if (url.pathname.startsWith("/evidenceops/fonts/")) {
+          serveStatic(
+            response,
+            publicDir,
+            url.pathname.slice("/evidenceops".length),
+          );
+          return;
+        }
+        if (url.pathname.startsWith("/evidenceops/")) {
+          serveStatic(
+            response,
+            evidenceOpsPublicDir,
+            url.pathname.slice("/evidenceops".length),
+          );
+          return;
+        }
         serveStatic(response, publicDir, url.pathname);
         return;
       }

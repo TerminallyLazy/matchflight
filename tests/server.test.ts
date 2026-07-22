@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { startServer } from "../src/server.js";
+import type { EvidenceOpsOperationLog } from "../src/evidence-ops-contracts.js";
+import { FixtureEvidenceMapper } from "../src/gemini-evidence-mapper.js";
 
 const closeCallbacks: Array<() => Promise<void>> = [];
 
@@ -248,5 +250,111 @@ describe("MatchFlight HTTP surface", () => {
       error: "invalid_request",
       message: "public replay accepts synthetic envelopes only",
     });
+  });
+
+  it("serves the bounded EvidenceOps workflow without logging source text", async () => {
+    const logs: EvidenceOpsOperationLog[] = [];
+    const running = await startServer({
+      port: 0,
+      publicDir: new URL("../public", import.meta.url).pathname,
+      evidenceMapper: new FixtureEvidenceMapper(),
+      evidenceOpsLogger: (record) => logs.push(record),
+    });
+    closeCallbacks.push(running.close);
+    const payload = {
+      formatVersion: "evidenceops-request/v1",
+      workflowName: "Customer renewal quote",
+      sourceKey: "pricing-policy",
+      originalSource: "Annual plan: $1,200. Renewal discount: 15%.",
+      correctedSource: "Annual plan: $1,200. Renewal discount: 10%.",
+      downstreamOutputs: [
+        { outputId: "renewal-email", kind: "customer-message", summary: "Quoted 15% discount" },
+        { outputId: "account-note", kind: "crm-note", summary: "Recorded discounted total" },
+        { outputId: "forecast-rollup", kind: "forecast", summary: "Included renewal value" },
+      ],
+    };
+
+    const response = await fetch(`${running.url}/api/evidenceops`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      mapper: { mode: "fixture" },
+      outcome: {
+        decision: "RETRACT_DEPENDENTS",
+        retractedOutputIds: ["renewal-email", "account-note", "forecast-rollup"],
+      },
+      authority: { financialAuthority: false, rawCustomerTextLogged: false },
+    });
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({
+      event: "evidenceops.completed",
+      mapperProvider: "local-fixture",
+      candidateOutputCount: 3,
+      retractedOutputCount: 3,
+    });
+    expect(JSON.stringify(logs)).not.toContain("Renewal discount");
+
+    const redirect = await fetch(`${running.url}/evidenceops`, { redirect: "manual" });
+    expect(redirect.status).toBe(308);
+    expect(redirect.headers.get("location")).toBe("/evidenceops/");
+    const [page, script, styles, font] = await Promise.all([
+      fetch(`${running.url}/evidenceops/`),
+      fetch(`${running.url}/evidenceops/evidenceops.js`),
+      fetch(`${running.url}/evidenceops/evidenceops.css`),
+      fetch(`${running.url}/evidenceops/fonts/B612-Regular.woff2`),
+    ]);
+    expect(await page.text()).toContain("Find every decision a correction should change.");
+    expect(page.headers.get("content-security-policy")).toContain("connect-src 'self'");
+    expect(script.headers.get("content-type")).toContain("text/javascript");
+    expect(styles.headers.get("content-type")).toContain("text/css");
+    expect(font.headers.get("content-type")).toBe("font/woff2");
+
+    const health = await fetch(`${running.url}/health`).then((item) => item.json());
+    expect(health).toMatchObject({
+      evidenceOps: {
+        configured: true,
+        liveCallVerified: false,
+        provider: "local-fixture",
+        mode: "fixture",
+      },
+    });
+  });
+
+  it("fails the EvidenceOps endpoint closed on origin, media type, and capability", async () => {
+    const running = await startServer({
+      port: 0,
+      evidenceMapper: new FixtureEvidenceMapper(),
+      evidenceOpsAccessToken: "test-evidenceops-capability",
+    });
+    closeCallbacks.push(running.close);
+
+    const crossOrigin = await fetch(`${running.url}/api/evidenceops`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer test-evidenceops-capability",
+        Origin: "https://attacker.example",
+      },
+      body: "{}",
+    });
+    expect(crossOrigin.status).toBe(403);
+
+    const missingCapability = await fetch(`${running.url}/api/evidenceops`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    expect(missingCapability.status).toBe(403);
+
+    const wrongMedia = await fetch(`${running.url}/api/evidenceops`, {
+      method: "POST",
+      headers: { Authorization: "Bearer test-evidenceops-capability" },
+      body: "{}",
+    });
+    expect(wrongMedia.status).toBe(415);
   });
 });

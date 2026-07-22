@@ -2,6 +2,10 @@
 import { readFile } from "node:fs/promises";
 import { basename, relative, resolve } from "node:path";
 import { MatchFlightEngine, verifyReport } from "./engine.js";
+import {
+  FixtureEvidenceMapper,
+  GeminiEvidenceMapper,
+} from "./gemini-evidence-mapper.js";
 import { createReplaySummary, formatReplaySummary } from "./replay-summary.js";
 import { startServer } from "./server.js";
 import { resolveServeBinding } from "./serve-options.js";
@@ -20,6 +24,7 @@ function usage(): never {
   matchflight verify --report <report.json>
   matchflight verify-demo --sequence <demo-sequence.json>
   matchflight serve [--input <events.ndjson>] [--step-ms 900] [--host 127.0.0.1] [--port 4174]
+  matchflight serve-evidenceops [--fixture] [--host 127.0.0.1] [--port 4174]
   matchflight serve-live --fixture <id> --output <report.json> [--host 127.0.0.1] [--port 4174]`);
   process.exit(2);
 }
@@ -79,6 +84,35 @@ async function main(): Promise<void> {
       port,
     });
     console.log(`MatchFlight listening on ${running.url}`);
+    return;
+  }
+
+  if (command === "serve-evidenceops") {
+    const { host, port } = resolveServeBinding(args, process.env);
+    const fixtureMode = args.includes("--fixture");
+    const project = process.env.GOOGLE_CLOUD_PROJECT;
+    const location = process.env.GOOGLE_CLOUD_LOCATION ?? "us-central1";
+    const model = process.env.GEMINI_MODEL ?? "gemini-2.5-flash";
+    if (!fixtureMode && !project) {
+      throw new Error(
+        "serve-evidenceops requires GOOGLE_CLOUD_PROJECT; use --fixture only for an explicit local demo",
+      );
+    }
+    const evidenceMapper = fixtureMode
+      ? new FixtureEvidenceMapper()
+      : new GeminiEvidenceMapper({ project: project!, location, model });
+    const running = await startServer({
+      evidenceMapper,
+      mode: "empty",
+      ...(process.env.MATCHFLIGHT_EVIDENCEOPS_TOKEN
+        ? { evidenceOpsAccessToken: process.env.MATCHFLIGHT_EVIDENCEOPS_TOKEN }
+        : {}),
+      host,
+      port,
+    });
+    console.log(
+      `MatchFlight EvidenceOps listening on ${running.url}/evidenceops/ (${evidenceMapper.descriptor.mode})`,
+    );
     return;
   }
 

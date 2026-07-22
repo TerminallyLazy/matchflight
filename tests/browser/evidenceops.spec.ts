@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { normalizeEvidenceOpsBaseUrl } from "../../playwright.evidenceops.config.js";
 import type {
   EvidenceOpsRequest,
   EvidenceOpsResult,
@@ -409,6 +410,32 @@ async function visibleTextContrastFailures(page: Page, selectors: string[]) {
     );
   }, selectors);
 }
+
+test("normalizes service roots and existing EvidenceOps page URLs idempotently", () => {
+  expect([
+    "https://evidence.example",
+    "https://evidence.example/",
+    "https://evidence.example/evidenceops",
+    "https://evidence.example/evidenceops/?ignored=1#ignored",
+    "https://evidence.example/cloud-run-prefix",
+    "https://evidence.example/cloud-run-prefix/",
+    "https://evidence.example/cloud-run-prefix/evidenceops/",
+  ].map(normalizeEvidenceOpsBaseUrl)).toEqual([
+    "https://evidence.example/evidenceops/",
+    "https://evidence.example/evidenceops/",
+    "https://evidence.example/evidenceops/",
+    "https://evidence.example/evidenceops/",
+    "https://evidence.example/cloud-run-prefix/evidenceops/",
+    "https://evidence.example/cloud-run-prefix/evidenceops/",
+    "https://evidence.example/cloud-run-prefix/evidenceops/",
+  ]);
+});
+
+test("uses the normalized configured EvidenceOps page as the project base", async ({}, testInfo) => {
+  const configured = process.env.MATCHFLIGHT_EVIDENCEOPS_BASE_URL ??
+    "http://127.0.0.1:4176/evidenceops/";
+  expect(testInfo.project.use.baseURL).toBe(normalizeEvidenceOpsBaseUrl(configured));
+});
 
 test("runs the complete guided Vertex path with truthful milestones and authority", async ({
   page,

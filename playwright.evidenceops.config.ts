@@ -1,7 +1,22 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const localBaseUrl = "http://127.0.0.1:4176/evidenceops/";
-const remoteBaseUrl = process.env.MATCHFLIGHT_EVIDENCEOPS_BASE_URL;
+const remoteBaseUrl = process.env.MATCHFLIGHT_EVIDENCEOPS_BASE_URL?.trim() || undefined;
+
+export function normalizeEvidenceOpsBaseUrl(value: string) {
+  const url = new URL(value);
+  const pathWithoutTrailingSlash = url.pathname.replace(/\/+$/, "");
+  url.pathname = pathWithoutTrailingSlash.endsWith("/evidenceops")
+    ? `${pathWithoutTrailingSlash}/`
+    : `${pathWithoutTrailingSlash}/evidenceops/`;
+  url.search = "";
+  url.hash = "";
+  return url.toString();
+}
+
+const configuredBaseUrl = normalizeEvidenceOpsBaseUrl(
+  remoteBaseUrl ?? localBaseUrl,
+);
 
 export default defineConfig({
   testDir: "./tests/browser",
@@ -12,7 +27,7 @@ export default defineConfig({
   retries: process.env.CI ? 2 : 0,
   reporter: "list",
   use: {
-    baseURL: remoteBaseUrl ?? localBaseUrl,
+    baseURL: configuredBaseUrl,
     trace: "on-first-retry",
     screenshot: "only-on-failure",
   },

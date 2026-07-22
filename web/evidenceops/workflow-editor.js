@@ -247,7 +247,7 @@ export function createWorkflowEditor({
           label: "Output ID",
           value: output.outputId,
           maximum: 128,
-          pattern: "[a-zA-Z0-9._:-]+",
+          pattern: "[a-zA-Z0-9._:\\-]+",
         }),
         outputInput({
           index,

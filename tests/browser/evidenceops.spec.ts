@@ -658,6 +658,96 @@ test("provides a sample-filled structured editor with ordered rows and blocks du
   }
 });
 
+test("keeps native identifier validation valid under Unicode-v pattern semantics", async ({
+  page,
+}) => {
+  test.skip(
+    remoteEvidenceOpsServiceRoot !== null,
+    "Native identifier-pattern regression is exercised against the local source tree.",
+  );
+  const runtime = await startMockRuntime();
+  const consoleErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  await routeRuntime(page, runtime);
+
+  try {
+    await page.goto("./");
+    await page.getByRole("button", { name: "Build your own workflow" }).click();
+
+    const identifierInputs = page.locator(
+      '#source-key, input[data-output-field="outputId"]',
+    );
+    await expect(identifierInputs).toHaveCount(4);
+
+    const validation = await identifierInputs.evaluateAll((inputs) =>
+      inputs.map((input, index) => {
+        if (!(input instanceof HTMLInputElement)) {
+          throw new Error("Expected an identifier input.");
+        }
+
+        input.value = `identifier:${index + 1}-v2`;
+        const valid = {
+          checkValidity: input.checkValidity(),
+          reportValidity: input.reportValidity(),
+          patternMismatch: input.validity.patternMismatch,
+        };
+
+        input.value = `identifier ${index + 1}`;
+        const space = {
+          checkValidity: input.checkValidity(),
+          reportValidity: input.reportValidity(),
+          patternMismatch: input.validity.patternMismatch,
+        };
+
+        input.value = `identifier/${index + 1}`;
+        const slash = {
+          checkValidity: input.checkValidity(),
+          reportValidity: input.reportValidity(),
+          patternMismatch: input.validity.patternMismatch,
+        };
+
+        return {
+          id: input.id,
+          attributePattern: input.getAttribute("pattern"),
+          propertyPattern: input.pattern,
+          valid,
+          space,
+          slash,
+        };
+      }),
+    );
+
+    expect({ validation, consoleErrors }).toEqual({
+      validation: ["source-key", "output-1-outputId", "output-2-outputId", "output-3-outputId"]
+        .map((id) => ({
+          id,
+          attributePattern: "[a-zA-Z0-9._:\\-]+",
+          propertyPattern: "[a-zA-Z0-9._:\\-]+",
+          valid: {
+            checkValidity: true,
+            reportValidity: true,
+            patternMismatch: false,
+          },
+          space: {
+            checkValidity: false,
+            reportValidity: false,
+            patternMismatch: true,
+          },
+          slash: {
+            checkValidity: false,
+            reportValidity: false,
+            patternMismatch: true,
+          },
+        })),
+      consoleErrors: [],
+    });
+  } finally {
+    await runtime.close();
+  }
+});
+
 test("makes every structured-editor action reachable and operable from the keyboard", async ({
   page,
 }) => {

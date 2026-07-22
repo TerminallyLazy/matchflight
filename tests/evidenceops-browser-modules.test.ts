@@ -74,7 +74,7 @@ function workflowEditorHarness(): string {
               <form id="evidence-form" novalidate>
                 <div class="field-row field-row--two">
                   <label><span>Workflow name</span><input id="workflow-name" maxlength="120" required /></label>
-                  <label><span>Source key</span><input id="source-key" maxlength="128" pattern="[a-zA-Z0-9._:-]+" required /></label>
+                  <label><span>Source key</span><input id="source-key" maxlength="128" pattern="[a-zA-Z0-9._:\\-]+" required /></label>
                 </div>
                 <div class="field-row field-row--two">
                   <label><span>Original source</span><textarea id="original-source" maxlength="10000" required></textarea></label>
@@ -1252,6 +1252,15 @@ describe("EvidenceOps structured workflow draft", () => {
     const boundedRequest = createRequestFromDraft(bounded);
     expect(boundedRequest.sourceKey).toBe("s".repeat(128));
     expect(boundedRequest.downstreamOutputs[0].outputId).toBe("o".repeat(128));
+
+    const punctuation = structuredClone(SAMPLE_WORKFLOW);
+    punctuation.sourceKey = "pricing:policy-v2";
+    punctuation.outputs[0].outputId = "renewal:email-v2";
+    const punctuationRequest = createRequestFromDraft(punctuation);
+    expect(punctuationRequest.sourceKey).toBe("pricing:policy-v2");
+    expect(punctuationRequest.downstreamOutputs[0]?.outputId).toBe(
+      "renewal:email-v2",
+    );
 
     for (const value of ["pricing policy", "pricing/policy", "pricing@policy"]) {
       const invalidSource = structuredClone(SAMPLE_WORKFLOW);

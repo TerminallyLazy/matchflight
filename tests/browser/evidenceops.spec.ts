@@ -432,7 +432,7 @@ test("normalizes service roots and existing EvidenceOps page URLs idempotently",
 });
 
 test("uses the normalized configured EvidenceOps page as the project base", async ({}, testInfo) => {
-  const configured = process.env.MATCHFLIGHT_EVIDENCEOPS_BASE_URL ??
+  const configured = process.env.MATCHFLIGHT_EVIDENCEOPS_BASE_URL?.trim() ||
     "http://127.0.0.1:4176/evidenceops/";
   expect(testInfo.project.use.baseURL).toBe(normalizeEvidenceOpsBaseUrl(configured));
 });

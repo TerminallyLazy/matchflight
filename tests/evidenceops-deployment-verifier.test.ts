@@ -316,6 +316,7 @@ describe("EvidenceOps deployment verifier", () => {
         mapperProvider: "google-vertex-ai",
         mapperMode: "vertex-ai",
         mapperModel: "gemini-2.5-flash",
+        mapperResolvedModelVersion: "gemini-2.5-flash-001",
         candidateOutputCount: 3,
         validatedOutputCount: 3,
         dependencyEdgeCount: 3,
@@ -375,6 +376,83 @@ describe("EvidenceOps deployment verifier", () => {
       mapper: { ...result.mapper, model: "gemini-wrong-model" },
     });
     await expectRejected({ runBody: events }, /mapper|health|model|mismatch/i);
+  });
+
+  it("rejects a live completion with no resolved model provenance", async () => {
+    const events = structuredClone(validEvents());
+    const mapped = events[1]!.mapper as Partial<typeof result.mapper>;
+    const completed = events[4]!.result as typeof result;
+    delete mapped.resolvedModelVersion;
+    delete (completed.mapper as Partial<typeof result.mapper>).resolvedModelVersion;
+    await expectRejected({ runBody: events }, /resolved|model|provenance/i);
+  });
+
+  it("rejects mismatched resolved model versions across mapper events", async () => {
+    const events = structuredClone(validEvents());
+    const completed = events[4]!.result as typeof result;
+    completed.mapper = {
+      ...completed.mapper,
+      resolvedModelVersion: "gemini-2.5-flash-002",
+    };
+    await expectRejected({ runBody: events }, /resolved|model|mismatch/i);
+  });
+
+  it("includes sanitized resolved model provenance in the proof", async () => {
+    const fake = await startFakeService();
+    const proof = await verifyEvidenceOpsDeployment({
+      baseUrl: fake.baseUrl,
+      allowHttpForTest: true,
+    });
+    expect(proof.run.mapperResolvedModelVersion).toBe("gemini-2.5-flash-001");
+  });
+
+  it.each(["gemini-2.5-flash", "gemini-2.5-flash-001"])(
+    "accepts trusted resolved-model form %s",
+    async (resolvedModelVersion) => {
+      const events = structuredClone(validEvents());
+      (events[1]!.mapper as typeof result.mapper).resolvedModelVersion = resolvedModelVersion;
+      const completed = events[4]!.result as typeof result;
+      completed.mapper = { ...completed.mapper, resolvedModelVersion };
+      const fake = await startFakeService({ runBody: events });
+      const proof = await verifyEvidenceOpsDeployment({
+        baseUrl: fake.baseUrl,
+        allowHttpForTest: true,
+      });
+      expect(proof.run.mapperResolvedModelVersion).toBe(resolvedModelVersion);
+    },
+  );
+
+  it.each([
+    "gemini-2.5-flash-private",
+    `gemini-2.5-flash-${Buffer.from(originalSource).toString("base64url")}`,
+  ])("rejects untrusted resolved-model metadata %s", async (untrusted) => {
+    const events = structuredClone(validEvents());
+    (events[1]!.mapper as typeof result.mapper).resolvedModelVersion = untrusted;
+    const completed = events[4]!.result as typeof result;
+    completed.mapper = { ...completed.mapper, resolvedModelVersion: untrusted };
+    await expectRejected({ runBody: events }, /resolved|model|trusted|format/i);
+  });
+
+  it("rejects a trusted-shaped resolved model when it equals the bearer token", async () => {
+    const token = "gemini-2.5-flash-001";
+    const fake = await startFakeService();
+    await expect(
+      verifyEvidenceOpsDeployment({
+        baseUrl: fake.baseUrl,
+        token,
+        allowHttpForTest: true,
+      }),
+    ).rejects.toThrow(/token|metadata|resolved|unsafe/i);
+  });
+
+  it("rejects mapper usage that changes between completion and terminal proof", async () => {
+    const events = structuredClone(validEvents());
+    const completed = events[4]!.result as typeof result;
+    completed.mapper = {
+      ...completed.mapper,
+      usage: { ...completed.mapper.usage, totalTokenCount: 999 },
+    };
+    await expectRejected({ runBody: events }, /usage|mapper|mismatch|provenance/i);
   });
 
   it("rejects a disconnected topology even when all three IDs are listed as retracted", async () => {

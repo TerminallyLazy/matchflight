@@ -11,6 +11,7 @@ import {
 const RESPONSE_LIMIT_BYTES = 2 * 1024 * 1024;
 const REQUEST_TIMEOUT_MS = 15_000;
 const TRUSTED_MODEL = "gemini-2.5-flash";
+const TRUSTED_RESOLVED_MODEL_PATTERN = /^gemini-2\.5-flash(?:-\d{3})?$/;
 const TRUSTED_REGION = "us-central1";
 const TRUSTED_REVISION_PATTERN = /^matchflight-evidenceops-\d{5}-[a-z0-9]{3}$/;
 const EXPECTED_EVENT_TYPES = [
@@ -298,12 +299,14 @@ function validateMapper(value, label) {
   requireLiteral(mapper.mode, "vertex-ai", `${label} mode`);
   safeProofValue(mapper.model, `${label} model`, /^[a-zA-Z0-9][a-zA-Z0-9._:/-]*$/);
   requireLiteral(mapper.model, TRUSTED_MODEL, `${label} model`);
-  if (mapper.resolvedModelVersion !== undefined) {
-    safeProofValue(
-      mapper.resolvedModelVersion,
-      `${label} resolved model version`,
-      /^[a-zA-Z0-9][a-zA-Z0-9._:/-]*$/,
-    );
+  const resolvedModelVersion = safeProofValue(
+    mapper.resolvedModelVersion,
+    `${label} resolved model version`,
+    /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/,
+    80,
+  );
+  if (!TRUSTED_RESOLVED_MODEL_PATTERN.test(resolvedModelVersion)) {
+    fail(`${label} resolved model version does not match the trusted Gemini version format`);
   }
   if (mapper.usage !== undefined) {
     const usage = object(mapper.usage, `${label} usage`);
@@ -317,6 +320,12 @@ function validateMapper(value, label) {
     }
   }
   return mapper;
+}
+
+function mapperUsageMatches(left, right) {
+  if (left === undefined || right === undefined) return left === right;
+  return ["promptTokenCount", "candidatesTokenCount", "totalTokenCount"]
+    .every((key) => left[key] === right[key]);
 }
 
 function validateIdentifier(value, label) {
@@ -572,8 +581,12 @@ function validateEvents(events, healthDescriptor) {
   if (
     completed.mapper.provider !== mapped.provider ||
     completed.mapper.mode !== mapped.mode ||
-    completed.mapper.model !== mapped.model
-  ) fail("terminal mapper does not match the mapper completion");
+    completed.mapper.model !== mapped.model ||
+    completed.mapper.resolvedModelVersion !== mapped.resolvedModelVersion
+  ) fail("terminal mapper provenance mismatch with mapper completion");
+  if (!mapperUsageMatches(completed.mapper.usage, mapped.usage)) {
+    fail("terminal mapper usage does not match the mapper completion provenance");
+  }
 
   return {
     operationId: streamOperationId,
@@ -659,6 +672,7 @@ export async function verifyEvidenceOpsDeployment({
       mapperProvider: verified.completed.mapper.provider,
       mapperMode: verified.completed.mapper.mode,
       mapperModel: verified.completed.mapper.model,
+      mapperResolvedModelVersion: verified.completed.mapper.resolvedModelVersion,
       candidateOutputCount: EXPECTED_OUTPUT_IDS.length,
       validatedOutputCount: EXPECTED_OUTPUT_IDS.length,
       dependencyEdgeCount: verified.edgeCount,

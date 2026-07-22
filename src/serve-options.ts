@@ -13,3 +13,13 @@ export function resolveServeBinding(
   }
   return { host, port };
 }
+
+export function resolveOptionalBoolean(
+  value: string | undefined,
+  name: string,
+): boolean {
+  if (value === undefined || value === "") return false;
+  if (value === "true") return true;
+  if (value === "false") return false;
+  throw new Error(`${name} must be true or false`);
+}

@@ -16,6 +16,20 @@ npm run matchflight -- replay --input fixtures/correction-goal.ndjson --output a
 
 This package is private and is not published to npm. The `matchflight` command above is repository-local and requires the local build.
 
+## EvidenceOps — Build with Gemini XPRIZE lane
+
+The `codex/xprize-evidenceops` lane generalizes MatchFlight beyond sports data for small-business AI workflows. Gemini on Vertex AI proposes a bounded dependency graph; MatchFlight rejects malformed or hallucinated topology and deterministically retracts every direct and transitive output affected by a source correction.
+
+Run the explicitly labeled local fixture:
+
+```bash
+npm run dev:evidenceops
+```
+
+Open <http://127.0.0.1:4176/evidenceops/>. The local badge must read `LOCAL FIXTURE · DETERMINISTIC`; this path does not prove Gemini or Google Cloud execution. Production `serve-evidenceops` fails closed unless `GOOGLE_CLOUD_PROJECT` is supplied and uses the current `@google/genai` SDK through Vertex AI.
+
+GitHub Pages remains the static MatchFlight overview; it is not the live EvidenceOps endpoint. The original `public/` proof remains byte-allowlisted and read-only. The EvidenceOps interface is mounted from a separate server-only directory so a writable hackathon workflow cannot weaken the published static contract. A Cloud Run URL may be added to Devpost only after `npm run verify:evidenceops-deployment` passes against that exact deployment. Architecture, Cloud Run gates, business plan, submission draft, and evidence ledgers are in [`docs/xprize/`](docs/xprize/README.md).
+
 ## Expected replay summary
 
 The stable headline output is:

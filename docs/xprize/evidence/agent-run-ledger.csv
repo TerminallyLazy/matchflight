@@ -1,0 +1,1 @@
+run_id,executed_at_utc,environment,external_subject_id,workflow_segment,mapper_provider,mapper_model,candidate_output_count,retracted_output_count,duration_ms,prompt_token_count,candidates_token_count,total_token_count,cloud_log_ref

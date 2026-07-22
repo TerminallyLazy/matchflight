@@ -1,0 +1,1 @@
+expense_id,incurred_at_utc,submission_bucket,vendor,category,currency,amount,fx_rate_to_usd,fx_rate_date_utc,fx_evidence_ref,amount_usd,allocation_basis,status,evidence_ref,notes_sanitized

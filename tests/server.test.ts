@@ -1,6 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { startServer } from "../src/server.js";
+import type {
+  EvidenceMapper,
+  EvidenceMapProposal,
+  EvidenceOpsOperationLog,
+} from "../src/evidence-ops-contracts.js";
+import { FixtureEvidenceMapper } from "../src/gemini-evidence-mapper.js";
 
 const closeCallbacks: Array<() => Promise<void>> = [];
 
@@ -247,6 +253,199 @@ describe("MatchFlight HTTP surface", () => {
     expect(await mislabeled.json()).toMatchObject({
       error: "invalid_request",
       message: "public replay accepts synthetic envelopes only",
+    });
+  });
+
+  it("serves the EvidenceOps public surface and health descriptor", async () => {
+    const running = await startServer({
+      port: 0,
+      publicDir: new URL("../public", import.meta.url).pathname,
+      evidenceMapper: new FixtureEvidenceMapper(),
+    });
+    closeCallbacks.push(running.close);
+
+    const redirect = await fetch(`${running.url}/evidenceops`, { redirect: "manual" });
+    expect(redirect.status).toBe(308);
+    expect(redirect.headers.get("location")).toBe("/evidenceops/");
+    const [page, script, styles, font] = await Promise.all([
+      fetch(`${running.url}/evidenceops/`),
+      fetch(`${running.url}/evidenceops/evidenceops.js`),
+      fetch(`${running.url}/evidenceops/evidenceops.css`),
+      fetch(`${running.url}/evidenceops/fonts/B612-Regular.woff2`),
+    ]);
+    const [pageHtml, pageScript] = await Promise.all([page.text(), script.text()]);
+    const count = (value: string, needle: string) => value.split(needle).length - 1;
+
+    expect(pageHtml).toContain('id="ready-view"');
+    expect(pageHtml).toContain('id="running-view"');
+    expect(pageHtml).toContain('id="error-view"');
+    expect(pageHtml).toContain('id="editor-view"');
+    expect(pageHtml).toContain('id="cascade-panel"');
+    expect(pageHtml).toContain('id="experience-announcement"');
+    expect(pageHtml).toContain("See every AI decision a corrected fact should change.");
+    expect(pageHtml).toContain('<script src="./evidenceops.js" type="module"></script>');
+    expect(count(pageHtml, 'class="button button--primary"')).toBe(1);
+    expect(count(pageHtml, 'role="status"')).toBe(1);
+    expect(count(pageHtml, 'aria-live="polite"')).toBe(1);
+
+    for (const id of [
+      "ready-view",
+      "running-view",
+      "error-view",
+      "editor-view",
+      "cascade-panel",
+      "experience-announcement",
+      "run-live-sample",
+      "open-editor",
+      "retry-live",
+      "edit-after-error",
+      "run-fixture-after-error",
+      "stage-request",
+      "stage-mapper",
+      "stage-validation",
+      "stage-revision",
+    ]) {
+      expect(count(pageHtml, `id="${id}"`), `${id} must be unique`).toBe(1);
+    }
+
+    expect(pageHtml).toMatch(
+      /<button[^>]*id="run-live-sample"[^>]*>Run live evidence check<\/button>/,
+    );
+    expect(pageHtml).toMatch(
+      /<button[^>]*id="open-editor"[^>]*>Build your own workflow<\/button>/,
+    );
+    expect(pageHtml).toMatch(/<section[^>]*id="running-view"[^>]*hidden/);
+    expect(pageHtml).toMatch(/<section[^>]*id="error-view"[^>]*hidden/);
+    expect(pageHtml).toContain('id="running-view" class="experience-view running-view" aria-labelledby="running-title" hidden');
+    expect(pageHtml).toContain('id="error-view" class="experience-view error-view" aria-labelledby="error-title" hidden');
+    expect(pageHtml).toContain('<h2 id="error-title" tabindex="-1">');
+    expect(pageHtml).toContain('<h2 id="cascade-title" tabindex="-1">');
+    expect(pageHtml).toContain(
+      '<p id="experience-announcement" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>',
+    );
+    expect(pageHtml).toContain("Gemini maps");
+    expect(pageHtml).toContain("MatchFlight validates");
+    expect(pageHtml).toContain("Correction retracts");
+    expect(pageHtml).toContain("15% renewal discount");
+    expect(pageHtml).toContain("10% renewal discount");
+    expect(pageHtml).toContain('<button id="retry-live" class="button button--quiet" type="button">Retry live service</button>');
+    expect(pageHtml).toContain('<button id="edit-after-error" class="button button--quiet" type="button">Edit workflow</button>');
+    expect(pageHtml).toContain('<button id="run-fixture-after-error" class="button button--fixture" type="button" hidden>Run labeled fixture</button>');
+    expect(count(pageHtml, 'data-state="waiting"')).toBe(4);
+    expect(pageHtml).toContain("Waiting for request");
+    expect(pageHtml).toContain("Waiting for mapper");
+    expect(pageHtml).toContain("Waiting for validation");
+    expect(pageHtml).toContain("Waiting for revision");
+
+    expect(pageScript).toContain('from "./experience-state.js"');
+    expect(pageScript).toContain('from "./evidenceops-client.js"');
+    expect(pageScript).toContain('from "./workflow-editor.js"');
+    expect(pageScript).toContain('from "./cascade-renderer.js"');
+    expect(pageScript).not.toContain('byId("downstream-outputs")');
+    expect(pageScript).not.toContain("parseOutputs(");
+    expect(pageScript).not.toContain('split("|")');
+    expect(page.headers.get("content-security-policy")).toContain("connect-src 'self'");
+    expect(script.headers.get("content-type")).toContain("text/javascript");
+    expect(styles.headers.get("content-type")).toContain("text/css");
+    expect(font.headers.get("content-type")).toBe("font/woff2");
+
+    const health = await fetch(`${running.url}/health`).then((item) => item.json());
+    expect(health).toMatchObject({
+      evidenceOps: {
+        configured: true,
+        liveCallVerified: false,
+        provider: "local-fixture",
+        mode: "fixture",
+      },
+    });
+  });
+
+  it("fails the EvidenceOps endpoint closed on origin, media type, and capability", async () => {
+    const running = await startServer({
+      port: 0,
+      evidenceMapper: new FixtureEvidenceMapper(),
+      evidenceOpsAccessToken: "test-evidenceops-capability",
+    });
+    closeCallbacks.push(running.close);
+
+    const crossOrigin = await fetch(`${running.url}/api/evidenceops`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer test-evidenceops-capability",
+        Origin: "https://attacker.example",
+      },
+      body: "{}",
+    });
+    expect(crossOrigin.status).toBe(403);
+
+    const missingCapability = await fetch(`${running.url}/api/evidenceops`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    expect(missingCapability.status).toBe(403);
+
+    const wrongMedia = await fetch(`${running.url}/api/evidenceops`, {
+      method: "POST",
+      headers: { Authorization: "Bearer test-evidenceops-capability" },
+      body: "{}",
+    });
+    expect(wrongMedia.status).toBe(415);
+  });
+
+  it("aborts a mapper and returns a bounded failure at the EvidenceOps deadline", async () => {
+    let observedSignal: AbortSignal | undefined;
+    const descriptor = {
+      provider: "local-fixture" as const,
+      mode: "fixture" as const,
+      model: "never-completes-v1",
+    };
+    const mapper: EvidenceMapper = {
+      descriptor,
+      propose: (_request, options) => {
+        observedSignal = options?.signal;
+        return new Promise<EvidenceMapProposal>(() => {});
+      },
+    };
+    const logs: EvidenceOpsOperationLog[] = [];
+    const running = await startServer({
+      port: 0,
+      evidenceMapper: mapper,
+      evidenceOpsLogger: (record) => logs.push(record),
+      evidenceOpsRequestTimeoutMs: 20,
+    });
+    closeCallbacks.push(running.close);
+
+    const response = await fetch(`${running.url}/api/evidenceops`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        formatVersion: "evidenceops-request/v1",
+        workflowName: "Customer renewal quote",
+        sourceKey: "pricing-policy",
+        originalSource: "Renewal discount: 15%.",
+        correctedSource: "Renewal discount: 10%.",
+        downstreamOutputs: [
+          {
+            outputId: "renewal-email",
+            kind: "customer-message",
+            summary: "Quoted old discount",
+          },
+        ],
+      }),
+    });
+
+    expect(response.status).toBe(504);
+    expect(await response.json()).toMatchObject({
+      error: "evidence_mapper_timeout",
+      message: expect.stringContaining("request deadline"),
+    });
+    expect(observedSignal?.aborted).toBe(true);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({
+      event: "evidenceops.failed",
+      errorType: "EvidenceOpsDeadlineError",
     });
   });
 });

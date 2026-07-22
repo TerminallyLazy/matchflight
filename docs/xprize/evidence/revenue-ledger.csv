@@ -1,0 +1,1 @@
+revenue_id,earned_at_utc,calendar_month_utc,customer_id,relationship,offer,currency,gross_amount,refund_amount,net_earned_amount,fx_rate_to_usd,fx_rate_date_utc,fx_evidence_ref,net_earned_usd,status,evidence_ref,notes_sanitized

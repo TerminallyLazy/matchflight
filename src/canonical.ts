@@ -24,7 +24,7 @@ function normalize(value: unknown): JsonValue {
   }
 
   if (typeof value === "object") {
-    const output: { [key: string]: JsonValue } = {};
+    const output = Object.create(null) as { [key: string]: JsonValue };
     for (const key of Object.keys(value as Record<string, unknown>).sort()) {
       const child = (value as Record<string, unknown>)[key];
       if (child !== undefined) {

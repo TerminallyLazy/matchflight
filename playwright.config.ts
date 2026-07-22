@@ -5,6 +5,7 @@ const remoteBaseUrl = process.env.MATCHFLIGHT_BASE_URL;
 
 export default defineConfig({
   testDir: "./tests/browser",
+  testMatch: "matchflight.spec.ts",
   outputDir: "./artifacts/playwright-results",
   fullyParallel: false,
   forbidOnly: Boolean(process.env.CI),

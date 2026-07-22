@@ -1047,7 +1047,17 @@ test.describe("remote public EvidenceOps deployment", () => {
     const observedRequests: Array<{
       method: string;
       url: string;
+      authorizationPresent: boolean;
     }> = [];
+    const requestObservationPromises: Array<Promise<void>> = [];
+    async function flushRequestObservations() {
+      let settledCount = 0;
+      while (settledCount < requestObservationPromises.length) {
+        const unsettled = requestObservationPromises.slice(settledCount);
+        settledCount += unsettled.length;
+        await Promise.all(unsettled);
+      }
+    }
     page.on("console", (message) => {
       if (message.type() === "error") consoleErrorCount += 1;
     });
@@ -1056,10 +1066,19 @@ test.describe("remote public EvidenceOps deployment", () => {
     });
     page.on("request", (request) => {
       if (!/^https?:/.test(request.url())) return;
-      observedRequests.push({
-        method: request.method(),
-        url: request.url(),
-      });
+      const method = request.method();
+      const url = request.url();
+      requestObservationPromises.push(
+        request.headersArray().then((headers) => {
+          observedRequests.push({
+            method,
+            url,
+            authorizationPresent: headers.some(
+              ({ name }) => name.toLowerCase() === "authorization",
+            ),
+          });
+        }),
+      );
     });
 
     const healthResponsePromise = page.waitForResponse(
@@ -1094,6 +1113,17 @@ test.describe("remote public EvidenceOps deployment", () => {
     expect(finalHealthUrl.pathname).toBe("/health");
     expect(finalHealthUrl.search).toBe("");
     expect(finalHealthUrl.hash).toBe("");
+    await flushRequestObservations();
+    expect(
+      observedRequests.find(
+        ({ method, url }) => method === "GET" && url === expectedPageUrl,
+      )?.authorizationPresent,
+    ).toBe(false);
+    expect(
+      observedRequests.find(
+        ({ method, url }) => method === "GET" && url === expectedHealthUrl,
+      )?.authorizationPresent,
+    ).toBe(false);
 
     await expect(page).toHaveURL(expectedPageUrl);
     await expect(page).toHaveTitle("MatchFlight EvidenceOps");
@@ -1151,6 +1181,7 @@ test.describe("remote public EvidenceOps deployment", () => {
         );
         expect(horizontalOverflow).toBe(0);
 
+        await flushRequestObservations();
         const evidenceRequests = observedRequests.filter(({ url }) => {
           const path = new URL(url).pathname;
           return (
@@ -1241,12 +1272,14 @@ test.describe("remote public EvidenceOps deployment", () => {
           operation.mapper.resolvedModelVersion!,
         );
 
+        await flushRequestObservations();
         const evidencePosts = observedRequests.filter(
           ({ method, url }) =>
             method === "POST" &&
             new URL(url).pathname === "/api/evidenceops",
         );
         expect(evidencePosts).toHaveLength(1);
+        expect(evidencePosts[0]?.authorizationPresent).toBe(false);
         expect(
           observedRequests.some(
             ({ url }) =>
@@ -1256,6 +1289,7 @@ test.describe("remote public EvidenceOps deployment", () => {
       });
     }
 
+    await flushRequestObservations();
     expect(observedRequests.length).toBeGreaterThan(0);
     expect(
       observedRequests.every(({ url }) => new URL(url).origin === expectedOrigin),
@@ -1266,6 +1300,11 @@ test.describe("remote public EvidenceOps deployment", () => {
           method === "GET" && new URL(url).pathname === "/health",
       ),
     ).toHaveLength(1);
+    expect(
+      observedRequests.every(
+        ({ authorizationPresent }) => !authorizationPresent,
+      ),
+    ).toBe(true);
     await expect(page).toHaveURL(expectedPageUrl);
     expect(consoleErrorCount).toBe(0);
   });

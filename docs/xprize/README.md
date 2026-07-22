@@ -60,15 +60,16 @@ MATCHFLIGHT_PUBLIC_DEMO=false \
 
 Do not treat a successful local build or fixture run as completion of this gate.
 
-After deploying an authorized purpose-specific revision, verify that exact HTTPS endpoint before treating it as live proof:
+After deploying an authorized purpose-specific revision, verify that exact HTTPS endpoint before treating it as live proof. A protected public revision requires `MATCHFLIGHT_EVIDENCEOPS_TOKEN`; load it into the operator environment from the approved secret channel, never from a committed file or a command-line value:
 
 ```bash
-MATCHFLIGHT_EVIDENCEOPS_BASE_URL=https://your-cloud-run-revision-url \
-MATCHFLIGHT_EVIDENCEOPS_TOKEN=your-optional-bearer-capability \
+export MATCHFLIGHT_EVIDENCEOPS_BASE_URL=https://your-cloud-run-revision-url
+# Load MATCHFLIGHT_EVIDENCEOPS_TOKEN from the approved secret channel in this shell.
 npm run verify:evidenceops-deployment
+npm run test:browser:evidenceops
 ```
 
-The verifier requires configured `google-vertex-ai` health metadata, a region and deployment revision, and one exact completed live sample with the bounded authority contract. It prints a sanitized proof containing identifiers, model metadata, counts, reason codes, and authority values—never the original or corrected source. Add the verified Cloud Run URL to Devpost only after this command passes against it. GitHub Pages remains the static MatchFlight overview and must not be presented as the live EvidenceOps endpoint.
+The verifier requires configured `google-vertex-ai` health metadata, a region and deployment revision, and one exact completed live sample with the bounded authority contract. It prints a sanitized proof containing identifiers, model metadata, counts, reason codes, and authority values—never the original or corrected source. The remote browser command keeps Pixel 5 read-only, then uses the desktop editor's password field for exactly one protected live request; remote traces, screenshots, and videos are disabled. Add the verified Cloud Run URL to Devpost only after both commands pass against it. These are commands to run at the external gate, not evidence that the gate has already passed. GitHub Pages remains the static MatchFlight overview and must not be presented as the live EvidenceOps endpoint.
 
 Fixture output is useful for local deterministic testing, but it is never Gemini execution or Cloud Run deployment proof.
 

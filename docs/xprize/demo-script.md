@@ -1,8 +1,8 @@
 # Three-minute demo script
 
-Use the exact deployed Vertex AI revision only after `npm run verify:evidenceops-deployment` passes against it. Do not record the local fixture as the competition proof; fixture evidence is never Gemini or Cloud Run proof. GitHub Pages is the static MatchFlight overview, not the live EvidenceOps endpoint.
+Use the exact deployed Vertex AI revision only after `npm run verify:evidenceops-deployment` and the remote `npm run test:browser:evidenceops` pass against it. A protected public revision requires `MATCHFLIGHT_EVIDENCEOPS_TOKEN` from the approved operator secret channel. Never place its value in the repository, command line, recording, logs, or test artifacts. Do not record the local fixture as the competition proof; fixture evidence is never Gemini or Cloud Run proof. GitHub Pages is the static MatchFlight overview, not the live EvidenceOps endpoint.
 
-The recording sequence is fixed: configured runtime → one live sample → completed milestones → correction cascade → receipt → sanitized Cloud Logging. Do not splice fixture output into this sequence.
+The recording sequence is fixed: configured runtime → prefilled editor sample → masked protected capability → one live editor submission → completed milestones → correction cascade → receipt → sanitized Cloud Logging. The application clears the password input as submission begins. Do not splice fixture output into this sequence.
 
 ## 0:00–0:25 — problem and boundary
 
@@ -14,9 +14,9 @@ Before the run, the runtime badge must visibly report Vertex AI as configured. A
 
 ## 0:25–0:55 — bounded input
 
-Show the renewal sample: pricing policy changes from a 15% to a 10% discount; candidate outputs are renewal email, account note, and forecast rollup.
+Click **Build your own workflow** and show the committed, prefilled renewal sample: pricing policy changes from a 15% to a 10% discount; candidate outputs are renewal email, account note, and forecast rollup.
 
-Point out the public/sanitized-input notice and 12-output limit. Click **Run evidence check** once.
+Point out the public/sanitized-input notice and 12-output limit. Expand **Protected deployment capability**, enter the operator capability only in the masked password field, and click the editor's **Run live evidence check** once. Do not reveal or paste the capability anywhere else.
 
 ## 0:55–1:35 — model versus deterministic core
 

@@ -17,6 +17,16 @@ export function normalizeEvidenceOpsBaseUrl(value: string) {
 const configuredBaseUrl = normalizeEvidenceOpsBaseUrl(
   remoteBaseUrl ?? localBaseUrl,
 );
+const artifactPolicy = remoteBaseUrl
+  ? {
+      trace: "off" as const,
+      screenshot: "off" as const,
+      video: "off" as const,
+    }
+  : {
+      trace: "on-first-retry" as const,
+      screenshot: "only-on-failure" as const,
+    };
 
 export default defineConfig({
   testDir: "./tests/browser",
@@ -28,8 +38,7 @@ export default defineConfig({
   reporter: "list",
   use: {
     baseURL: configuredBaseUrl,
-    trace: "on-first-retry",
-    screenshot: "only-on-failure",
+    ...artifactPolicy,
   },
   projects: [
     { name: "desktop", use: { ...devices["Desktop Chrome"] } },

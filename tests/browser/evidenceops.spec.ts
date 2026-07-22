@@ -13,6 +13,14 @@ const digest = (character: string) => character.repeat(64);
 const remoteEvidenceOpsServiceRoot =
   process.env.MATCHFLIGHT_EVIDENCEOPS_BASE_URL?.trim() || null;
 
+function requireRemoteEvidenceOpsToken() {
+  const token = process.env.MATCHFLIGHT_EVIDENCEOPS_TOKEN?.trim();
+  if (!token) {
+    throw new Error("MATCHFLIGHT_EVIDENCEOPS_TOKEN is required.");
+  }
+  return token;
+}
+
 const sampleRequest = {
   formatVersion: "evidenceops-request/v1",
   workflowName: "Customer renewal quote",
@@ -1022,6 +1030,36 @@ test("meets WCAG AA visible-text contrast in ready and completed states", async 
   }
 });
 
+test("uses local failure artifacts and disables every remote EvidenceOps artifact", async ({}, testInfo) => {
+  if (remoteEvidenceOpsServiceRoot === null) {
+    expect(testInfo.project.use.trace).toBe("on-first-retry");
+    expect(testInfo.project.use.screenshot).toBe("only-on-failure");
+    return;
+  }
+
+  expect({
+    trace: testInfo.project.use.trace,
+    screenshot: testInfo.project.use.screenshot,
+    video: testInfo.project.use.video,
+  }).toEqual({
+    trace: "off",
+    screenshot: "off",
+    video: "off",
+  });
+});
+
+test("requires the protected capability before remote desktop browser work", async ({}, testInfo) => {
+  test.skip(
+    remoteEvidenceOpsServiceRoot === null,
+    "Remote capability gate skipped: MATCHFLIGHT_EVIDENCEOPS_BASE_URL is not set.",
+  );
+  test.skip(
+    testInfo.project.name !== "desktop",
+    "The Pixel 5 remote preflight is read-only and does not use a capability.",
+  );
+  requireRemoteEvidenceOpsToken();
+});
+
 test.describe("remote public EvidenceOps deployment", () => {
   test.describe.configure({ retries: 0 });
 
@@ -1035,6 +1073,15 @@ test.describe("remote public EvidenceOps deployment", () => {
     if (remoteEvidenceOpsServiceRoot === null) {
       throw new Error("Remote smoke skip did not stop local execution.");
     }
+    if (
+      testInfo.project.name !== "desktop" &&
+      testInfo.project.name !== "mobile"
+    ) {
+      throw new Error("Unsupported remote EvidenceOps browser project.");
+    }
+    let remoteCapability = testInfo.project.name === "desktop"
+      ? requireRemoteEvidenceOpsToken()
+      : null;
     testInfo.setTimeout(120_000);
 
     const expectedPageUrl = normalizeEvidenceOpsBaseUrl(
@@ -1198,9 +1245,59 @@ test.describe("remote public EvidenceOps deployment", () => {
       await test.step("desktop single paid Vertex journey", async () => {
         expect(testInfo.project.name).toBe("desktop");
         expect(testInfo.project.use.isMobile).not.toBe(true);
+        if (remoteCapability === null) {
+          throw new Error("MATCHFLIGHT_EVIDENCEOPS_TOKEN is required.");
+        }
         await page
-          .getByRole("button", { name: "Run live evidence check" })
+          .getByRole("button", { name: "Build your own workflow" })
           .click();
+        await expect(page.getByLabel("Workflow name")).toHaveValue(
+          sampleRequest.workflowName,
+        );
+        await expect(page.getByLabel("Source key")).toHaveValue(
+          sampleRequest.sourceKey,
+        );
+        await expect(page.getByLabel("Original source")).toHaveValue(
+          sampleRequest.originalSource,
+        );
+        await expect(page.getByLabel("Corrected source")).toHaveValue(
+          sampleRequest.correctedSource,
+        );
+        expect(
+          await page.getByLabel("Output ID").evaluateAll((inputs) =>
+            inputs.map((input) => (input as HTMLInputElement).value),
+          ),
+        ).toEqual(
+          sampleRequest.downstreamOutputs.map(({ outputId }) => outputId),
+        );
+
+        await page
+          .getByText("Protected deployment capability", { exact: true })
+          .click();
+        const capabilityInput = page.getByLabel(
+          "Bearer token, if the operator enabled one",
+        );
+        await expect(capabilityInput).toHaveAttribute("type", "password");
+        let passwordCleared = false;
+        try {
+          await capabilityInput.fill(remoteCapability);
+          remoteCapability = null;
+          await page.locator("#run-custom-live").click();
+          passwordCleared = await capabilityInput.evaluate(
+            (input) =>
+              input instanceof HTMLInputElement && input.value.length === 0,
+          );
+        } finally {
+          remoteCapability = null;
+          if (!passwordCleared) {
+            await capabilityInput
+              .evaluate((input) => {
+                if (input instanceof HTMLInputElement) input.value = "";
+              })
+              .catch(() => {});
+          }
+        }
+        expect(passwordCleared).toBe(true);
         await expect(
           page.getByText("Vertex AI completed", { exact: true }),
         ).toBeVisible({ timeout: 90_000 });
@@ -1279,7 +1376,7 @@ test.describe("remote public EvidenceOps deployment", () => {
             new URL(url).pathname === "/api/evidenceops",
         );
         expect(evidencePosts).toHaveLength(1);
-        expect(evidencePosts[0]?.authorizationPresent).toBe(false);
+        expect(evidencePosts[0]?.authorizationPresent).toBe(true);
         expect(
           observedRequests.some(
             ({ url }) =>
@@ -1301,10 +1398,17 @@ test.describe("remote public EvidenceOps deployment", () => {
       ),
     ).toHaveLength(1);
     expect(
-      observedRequests.every(
-        ({ authorizationPresent }) => !authorizationPresent,
-      ),
-    ).toBe(true);
+      observedRequests
+        .filter(({ authorizationPresent }) => authorizationPresent)
+        .map(({ method, url }) => ({
+          method,
+          path: new URL(url).pathname,
+        })),
+    ).toEqual(
+      testInfo.project.name === "desktop"
+        ? [{ method: "POST", path: "/api/evidenceops" }]
+        : [],
+    );
     await expect(page).toHaveURL(expectedPageUrl);
     expect(consoleErrorCount).toBe(0);
   });

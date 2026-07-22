@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import {
+  SAMPLE_WORKFLOW,
+  createDefaultOutput,
+  createRequestFromDraft,
+  moveOutput,
+} from "../web/evidenceops/workflow-editor.js";
+
 const {
   createExperienceState,
   transitionExperience,
@@ -187,6 +194,228 @@ function ndjsonResponse(
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+describe("EvidenceOps structured workflow draft", () => {
+  it("turns the editable sample into the bounded request contract", () => {
+    expect(createRequestFromDraft(structuredClone(SAMPLE_WORKFLOW))).toEqual({
+      formatVersion: "evidenceops-request/v1",
+      workflowName: "Customer renewal quote",
+      sourceKey: "pricing-policy",
+      originalSource: "Annual plan: $1,200. Renewal discount: 15%.",
+      correctedSource: "Annual plan: $1,200. Renewal discount: 10%.",
+      downstreamOutputs: [
+        {
+          outputId: "renewal-email",
+          kind: "customer-message",
+          summary: "Quoted 15% discount",
+        },
+        {
+          outputId: "account-note",
+          kind: "crm-note",
+          summary: "Recorded discounted total",
+        },
+        {
+          outputId: "forecast-rollup",
+          kind: "forecast",
+          summary: "Included renewal value",
+        },
+      ],
+    });
+  });
+
+  it("rejects duplicate IDs and equal source revisions", () => {
+    const duplicate = structuredClone(SAMPLE_WORKFLOW);
+    duplicate.outputs[1].outputId = duplicate.outputs[0].outputId;
+    expect(() => createRequestFromDraft(duplicate)).toThrow(
+      "output IDs must be unique",
+    );
+
+    const equal = structuredClone(SAMPLE_WORKFLOW);
+    equal.correctedSource = equal.originalSource;
+    expect(() => createRequestFromDraft(equal)).toThrow(
+      "Corrected source must differ from the original source",
+    );
+  });
+
+  it("accepts one through twelve outputs and rejects counts outside that range", () => {
+    const single = structuredClone(SAMPLE_WORKFLOW);
+    single.outputs = [single.outputs[0]];
+    expect(createRequestFromDraft(single).downstreamOutputs).toHaveLength(1);
+
+    const twelve = structuredClone(SAMPLE_WORKFLOW);
+    twelve.outputs = Array.from({ length: 12 }, (_, index) => ({
+      outputId: `output-${index + 1}`,
+      kind: "agent-output",
+      summary: `Bounded output ${index + 1}`,
+    }));
+    expect(createRequestFromDraft(twelve).downstreamOutputs).toHaveLength(12);
+
+    const empty = structuredClone(SAMPLE_WORKFLOW);
+    empty.outputs = [];
+    expect(() => createRequestFromDraft(empty)).toThrow(
+      "between 1 and 12 downstream outputs",
+    );
+
+    const thirteen = structuredClone(twelve);
+    thirteen.outputs.push({
+      outputId: "output-13",
+      kind: "agent-output",
+      summary: "Bounded output 13",
+    });
+    expect(() => createRequestFromDraft(thirteen)).toThrow(
+      "between 1 and 12 downstream outputs",
+    );
+  });
+
+  it("enforces the identifier alphabet and 128-character bound", () => {
+    const bounded = structuredClone(SAMPLE_WORKFLOW);
+    bounded.sourceKey = "s".repeat(128);
+    bounded.outputs[0].outputId = "o".repeat(128);
+    const boundedRequest = createRequestFromDraft(bounded);
+    expect(boundedRequest.sourceKey).toBe("s".repeat(128));
+    expect(boundedRequest.downstreamOutputs[0].outputId).toBe("o".repeat(128));
+
+    for (const value of ["pricing policy", "pricing/policy", "pricing@policy"]) {
+      const invalidSource = structuredClone(SAMPLE_WORKFLOW);
+      invalidSource.sourceKey = value;
+      expect(() => createRequestFromDraft(invalidSource)).toThrow(
+        "Source key must be a valid identifier",
+      );
+
+      const invalidOutput = structuredClone(SAMPLE_WORKFLOW);
+      invalidOutput.outputs[0].outputId = value;
+      expect(() => createRequestFromDraft(invalidOutput)).toThrow(
+        "Output ID 1 must be a valid identifier",
+      );
+    }
+
+    const longSource = structuredClone(SAMPLE_WORKFLOW);
+    longSource.sourceKey = "s".repeat(129);
+    expect(() => createRequestFromDraft(longSource)).toThrow(
+      "Source key must be 128 characters or fewer",
+    );
+
+    const longOutput = structuredClone(SAMPLE_WORKFLOW);
+    longOutput.outputs[0].outputId = "o".repeat(129);
+    expect(() => createRequestFromDraft(longOutput)).toThrow(
+      "Output ID 1 must be 128 characters or fewer",
+    );
+  });
+
+  it("enforces every bounded text length", () => {
+    const longWorkflow = structuredClone(SAMPLE_WORKFLOW);
+    longWorkflow.workflowName = "w".repeat(121);
+    expect(() => createRequestFromDraft(longWorkflow)).toThrow(
+      "Workflow name must be 120 characters or fewer",
+    );
+
+    for (const field of ["originalSource", "correctedSource"] as const) {
+      const longSource = structuredClone(SAMPLE_WORKFLOW);
+      longSource[field] = "s".repeat(10_001);
+      expect(() => createRequestFromDraft(longSource)).toThrow(
+        /source must be 10000 characters or fewer/i,
+      );
+    }
+
+    const longKind = structuredClone(SAMPLE_WORKFLOW);
+    longKind.outputs[0].kind = "k".repeat(81);
+    expect(() => createRequestFromDraft(longKind)).toThrow(
+      "Output kind 1 must be 80 characters or fewer",
+    );
+
+    const longSummary = structuredClone(SAMPLE_WORKFLOW);
+    longSummary.outputs[0].summary = "s".repeat(501);
+    expect(() => createRequestFromDraft(longSummary)).toThrow(
+      "Output summary 1 must be 500 characters or fewer",
+    );
+  });
+
+  it.each([
+    ["workflow name", (draft) => { draft.workflowName = " \n "; }],
+    ["source key", (draft) => { draft.sourceKey = " \n "; }],
+    ["original source", (draft) => { draft.originalSource = " \n "; }],
+    ["corrected source", (draft) => { draft.correctedSource = " \n "; }],
+    ["output ID", (draft) => { draft.outputs[0].outputId = " \n "; }],
+    ["output kind", (draft) => { draft.outputs[0].kind = " \n "; }],
+    ["output summary", (draft) => { draft.outputs[0].summary = " \n "; }],
+  ])("rejects a blank required %s after trimming", (_field, mutate) => {
+    const draft = structuredClone(SAMPLE_WORKFLOW);
+    mutate(draft);
+    expect(() => createRequestFromDraft(draft)).toThrow(/required/i);
+  });
+
+  it("trims every returned string and detects duplicate IDs after trimming", () => {
+    const draft = structuredClone(SAMPLE_WORKFLOW);
+    draft.workflowName = "  Customer renewal quote  ";
+    draft.sourceKey = "  pricing-policy  ";
+    draft.originalSource = "  Original source  ";
+    draft.correctedSource = "  Corrected source  ";
+    draft.outputs = [{
+      outputId: "  renewal-email  ",
+      kind: "  customer-message  ",
+      summary: "  Quoted 15% discount  ",
+    }];
+
+    expect(createRequestFromDraft(draft)).toEqual({
+      formatVersion: "evidenceops-request/v1",
+      workflowName: "Customer renewal quote",
+      sourceKey: "pricing-policy",
+      originalSource: "Original source",
+      correctedSource: "Corrected source",
+      downstreamOutputs: [{
+        outputId: "renewal-email",
+        kind: "customer-message",
+        summary: "Quoted 15% discount",
+      }],
+    });
+
+    const duplicate = structuredClone(SAMPLE_WORKFLOW);
+    duplicate.outputs[1].outputId = "  renewal-email  ";
+    expect(() => createRequestFromDraft(duplicate)).toThrow(
+      "output IDs must be unique",
+    );
+  });
+
+  it("moves output rows without mutating the source array", () => {
+    const moved = moveOutput(SAMPLE_WORKFLOW.outputs, 2, -1);
+    expect(moved.map(({ outputId }) => outputId)).toEqual([
+      "renewal-email",
+      "forecast-rollup",
+      "account-note",
+    ]);
+    expect(SAMPLE_WORKFLOW.outputs[1].outputId).toBe("account-note");
+    expect(moved).not.toBe(SAMPLE_WORKFLOW.outputs);
+    expect(moved[0]).not.toBe(SAMPLE_WORKFLOW.outputs[0]);
+  });
+
+  it.each([
+    [-1, 1],
+    [3, -1],
+    [0, -1],
+    [2, 1],
+    [1, 0],
+    [1, 2],
+  ])("handles an impossible move at index %i with direction %i fail-closed", (
+    index,
+    direction,
+  ) => {
+    const before = structuredClone(SAMPLE_WORKFLOW.outputs);
+    const moved = moveOutput(SAMPLE_WORKFLOW.outputs, index, direction);
+    expect(moved).toEqual(before);
+    expect(moved).not.toBe(SAMPLE_WORKFLOW.outputs);
+    expect(moved.every((row, rowIndex) => row !== SAMPLE_WORKFLOW.outputs[rowIndex]))
+      .toBe(true);
+    expect(SAMPLE_WORKFLOW.outputs).toEqual(before);
+  });
+
+  it("creates fresh output rows with the bounded default kind", () => {
+    const first = createDefaultOutput();
+    const second = createDefaultOutput();
+    expect(first).toEqual({ outputId: "", kind: "agent-output", summary: "" });
+    expect(second).toEqual(first);
+    expect(second).not.toBe(first);
+  });
 });
 
 describe("EvidenceOps guided experience state", () => {

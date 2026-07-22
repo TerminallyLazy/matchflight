@@ -351,6 +351,83 @@ summary:focus-visible {
   color: var(--muted-dark);
 }
 
+.output-editor-heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 18px;
+  margin-top: 4px;
+  padding: 16px 0 12px;
+  border-top: 1px solid var(--line);
+}
+
+.output-editor-heading span,
+.output-editor-heading p {
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.045em;
+}
+
+.output-editor-heading span {
+  color: var(--muted);
+}
+
+.output-editor-heading p {
+  margin: 3px 0 0;
+  color: var(--muted-dark);
+}
+
+.output-rows {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.output-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: end;
+  padding: 14px;
+  border: 1px solid var(--line);
+  background: var(--graphite-850);
+}
+
+.output-row__fields {
+  display: grid;
+  grid-template-columns: minmax(130px, 0.8fr) minmax(120px, 0.65fr) minmax(210px, 1.55fr);
+  gap: 12px;
+  min-width: 0;
+}
+
+.output-row__actions {
+  display: grid;
+  grid-template-columns: repeat(3, 38px);
+  gap: 6px;
+}
+
+.output-row__action {
+  width: 38px;
+  min-height: 44px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line-bright);
+  padding: 0;
+  color: var(--muted);
+  background: var(--graphite-950);
+  text-decoration: none;
+}
+
+.output-row__action:hover:not(:disabled) {
+  border-color: var(--evidence);
+  color: var(--evidence);
+}
+
+.output-row__action:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
 .privacy-note {
   display: grid;
   grid-template-columns: auto 1fr;
@@ -894,6 +971,34 @@ summary:focus-visible {
 
   .outcome-banner p {
     text-align: left;
+  }
+}
+
+@media (max-width: 760px) {
+  .field-row--two,
+  .output-row,
+  .output-row__fields {
+    grid-template-columns: 1fr;
+  }
+
+  .output-editor-heading {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .output-editor-heading .button,
+  .output-row__action,
+  .form-actions .button,
+  .form-actions .text-button {
+    width: 100%;
+  }
+
+  .output-row__actions {
+    grid-template-columns: 1fr;
+  }
+
+  .deployment-capability label {
+    max-width: none;
   }
 }
 

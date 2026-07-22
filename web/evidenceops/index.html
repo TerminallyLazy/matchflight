@@ -31,50 +31,47 @@
         </header>
 
         <div class="intake-grid">
-          <section class="form-panel" aria-labelledby="check-title">
+          <section id="editor-view" class="experience-view form-panel" aria-labelledby="editor-title" hidden>
             <header class="section-heading">
-              <span>Evidence input / 01</span>
-              <h2 id="check-title">Run an evidence check</h2>
+              <span>Custom workflow / structured</span>
+              <h2 id="editor-title">Try your own correction</h2>
             </header>
-            <form id="evidence-form">
+            <form id="evidence-form" novalidate>
               <div class="field-row field-row--two">
                 <label>
                   <span>Workflow name</span>
-                  <input id="workflow-name" name="workflowName" value="Customer renewal quote" maxlength="120" required />
+                  <input id="workflow-name" maxlength="120" required />
                 </label>
                 <label>
                   <span>Source key</span>
-                  <input id="source-key" name="sourceKey" value="pricing-policy" maxlength="128" pattern="[a-zA-Z0-9._:-]+" required />
+                  <input id="source-key" maxlength="128" pattern="[a-zA-Z0-9._:-]+" required />
                 </label>
               </div>
               <div class="field-row field-row--two">
                 <label>
                   <span>Original source</span>
-                  <textarea id="original-source" name="originalSource" rows="4" maxlength="10000" required>Annual plan: $1,200. Renewal discount: 15%.</textarea>
+                  <textarea id="original-source" rows="4" maxlength="10000" required></textarea>
                 </label>
                 <label>
                   <span>Corrected source</span>
-                  <textarea id="corrected-source" name="correctedSource" rows="4" maxlength="10000" required>Annual plan: $1,200. Renewal discount: 10%.</textarea>
+                  <textarea id="corrected-source" rows="4" maxlength="10000" required></textarea>
                 </label>
               </div>
-              <label class="output-field">
-                <span>Downstream agent outputs</span>
-                <textarea id="downstream-outputs" name="downstreamOutputs" rows="5" maxlength="6000" aria-describedby="output-help" required>renewal-email | customer-message | quoted 15% discount
-account-note | crm-note | recorded discounted total
-forecast-rollup | forecast | included renewal value</textarea>
-              </label>
-              <p id="output-help" class="field-help">One per line: output ID | kind | summary. Maximum 12 outputs.</p>
+
+              <div class="output-editor-heading">
+                <div>
+                  <span>Downstream outputs</span>
+                  <p>One to twelve bounded candidates.</p>
+                </div>
+                <button id="add-output" class="button button--quiet" type="button">Add output</button>
+              </div>
+              <div id="output-rows" class="output-rows"></div>
 
               <div class="privacy-note">
                 <strong>Public or sanitized inputs only.</strong>
                 <span>Do not submit credentials, personal data, or confidential material.</span>
               </div>
 
-              <p id="form-status" class="form-status" role="status" aria-live="polite"></p>
-              <div class="form-actions">
-                <button id="run-check" class="button button--primary" type="submit">Run evidence check</button>
-                <button id="load-sample" class="button button--quiet" type="button">Load sample</button>
-              </div>
               <details class="deployment-capability">
                 <summary>Protected deployment capability</summary>
                 <label>
@@ -82,6 +79,13 @@ forecast-rollup | forecast | included renewal value</textarea>
                   <input id="access-token" name="accessToken" type="password" autocomplete="off" />
                 </label>
               </details>
+
+              <p id="editor-status" class="form-status" role="status" aria-live="polite"></p>
+              <div class="form-actions">
+                <button id="run-custom-live" class="button button--primary" type="submit">Run live evidence check</button>
+                <button id="clear-workflow" class="button button--quiet" type="button">Clear workflow</button>
+                <button id="close-editor" class="text-button" type="button">Back to sample</button>
+              </div>
             </form>
           </section>
 

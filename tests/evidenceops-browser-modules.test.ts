@@ -26,10 +26,38 @@ const cascadeRendererSource = await readFile(
   new URL("../web/evidenceops/cascade-renderer.js", import.meta.url),
   "utf8",
 );
-const workflowEditorModuleUrl =
-  `data:text/javascript;base64,${Buffer.from(workflowEditorSource).toString("base64")}`;
-const cascadeRendererModuleUrl =
-  `data:text/javascript;base64,${Buffer.from(cascadeRendererSource).toString("base64")}`;
+const evidenceOpsPageHtml = await readFile(
+  new URL("../web/evidenceops/index.html", import.meta.url),
+  "utf8",
+);
+const evidenceOpsControllerSource = await readFile(
+  new URL("../web/evidenceops/evidenceops.js", import.meta.url),
+  "utf8",
+);
+const experienceStateSource = await readFile(
+  new URL("../web/evidenceops/experience-state.js", import.meta.url),
+  "utf8",
+);
+const evidenceOpsClientSource = await readFile(
+  new URL("../web/evidenceops/evidenceops-client.js", import.meta.url),
+  "utf8",
+);
+
+function dataModuleUrl(source: string): string {
+  return `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
+}
+
+const workflowEditorModuleUrl = dataModuleUrl(workflowEditorSource);
+const cascadeRendererModuleUrl = dataModuleUrl(cascadeRendererSource);
+const experienceStateModuleUrl = dataModuleUrl(experienceStateSource);
+const evidenceOpsClientModuleUrl = dataModuleUrl(evidenceOpsClientSource);
+const evidenceOpsControllerModuleUrl = dataModuleUrl(
+  evidenceOpsControllerSource
+    .replaceAll('from "./experience-state.js"', `from "${experienceStateModuleUrl}"`)
+    .replaceAll('from "./evidenceops-client.js"', `from "${evidenceOpsClientModuleUrl}"`)
+    .replaceAll('from "./workflow-editor.js"', `from "${workflowEditorModuleUrl}"`)
+    .replaceAll('from "./cascade-renderer.js"', `from "${cascadeRendererModuleUrl}"`),
+);
 
 function workflowEditorHarness(): string {
   return `<!doctype html>
@@ -149,6 +177,104 @@ async function openCascadeRendererPage(
   await page.waitForFunction(
     () => Reflect.get(window, "cascadeRendererReady") === true,
   );
+  return { browser, page };
+}
+
+type ControllerRenderFailure = "receipt-url" | "cascade-render";
+
+function controllerRenderFailureHarness(
+  failurePoint: ControllerRenderFailure,
+): string {
+  const encodedEvents = Buffer.from(JSON.stringify(successfulEvents)).toString("base64");
+  const failureSetup = failurePoint === "receipt-url"
+    ? `
+      Object.defineProperty(URL, "createObjectURL", {
+        configurable: true,
+        value() {
+          window.controllerRenderFailureTriggered = true;
+          throw new Error("private receipt URL failure must not cross the boundary");
+        },
+      });
+      window.matchMedia = () => ({ matches: true });
+    `
+    : `
+      Object.defineProperty(URL, "createObjectURL", {
+        configurable: true,
+        value() {
+          return "blob:null/validated-result-receipt";
+        },
+      });
+      window.matchMedia = () => {
+        window.controllerRenderFailureTriggered = true;
+        throw new Error("private cascade render failure must not cross the boundary");
+      };
+    `;
+  const bootstrap = `
+    <script>
+      window.receiptRevokeCount = 0;
+      Object.defineProperty(URL, "revokeObjectURL", {
+        configurable: true,
+        value() {
+          window.receiptRevokeCount += 1;
+        },
+      });
+      ${failureSetup}
+      const controllerEvents = JSON.parse(atob("${encodedEvents}"));
+      const controllerNdjson = controllerEvents
+        .map((event) => JSON.stringify(event))
+        .join("\\n") + "\\n";
+      window.fetch = async (path) => {
+        if (String(path) === "/health") {
+          return new Response(JSON.stringify({
+            status: "ok",
+            evidenceOps: {
+              configured: true,
+              liveCallVerified: false,
+              fixtureAvailable: true,
+              provider: "local-fixture",
+              mode: "fixture",
+              model: "deterministic-sample-v1",
+            },
+          }), { headers: { "Content-Type": "application/json" } });
+        }
+        if (String(path) === "/api/evidenceops/fixture") {
+          return new Response(controllerNdjson, {
+            headers: { "Content-Type": "application/x-ndjson" },
+          });
+        }
+        return new Response(JSON.stringify({ error: "not_found" }), {
+          status: 404,
+          headers: { "Content-Type": "application/json" },
+        });
+      };
+    </script>
+    <script type="module" src="${evidenceOpsControllerModuleUrl}"></script>
+  `;
+
+  return evidenceOpsPageHtml
+    .replace(/\s*<meta http-equiv="Content-Security-Policy"[^>]*\/>/, "")
+    .replace(
+      '<link rel="stylesheet" href="./evidenceops.css" />',
+      `<style>${evidenceOpsStyles}</style>`,
+    )
+    .replace(
+      '<script src="./evidenceops.js" type="module"></script>',
+      bootstrap,
+    );
+}
+
+async function openControllerRenderFailurePage(
+  failurePoint: ControllerRenderFailure,
+) {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+  await page.setContent(controllerRenderFailureHarness(failurePoint), {
+    waitUntil: "load",
+  });
+  await page.waitForFunction(() => {
+    const button = document.getElementById("run-live-sample");
+    return button instanceof HTMLButtonElement && !button.disabled;
+  });
   return { browser, page };
 }
 
@@ -1194,6 +1320,65 @@ describe("EvidenceOps structured workflow draft", () => {
     expect(second).toEqual(first);
     expect(second).not.toBe(first);
   });
+});
+
+describe("EvidenceOps guided controller render failures", () => {
+  it.each([
+    { failurePoint: "receipt-url" as const, expectedRevokeCount: 0 },
+    { failurePoint: "cascade-render" as const, expectedRevokeCount: 1 },
+  ])(
+    "routes a current $failurePoint failure to the bounded recovery view",
+    async ({ failurePoint, expectedRevokeCount }) => {
+      const { browser, page } = await openControllerRenderFailurePage(failurePoint);
+      const pageErrors: string[] = [];
+      page.on("pageerror", (error) => pageErrors.push(error.message));
+
+      try {
+        await page.locator("#run-live-sample").click();
+        await page.waitForFunction(
+          () => Reflect.get(window, "controllerRenderFailureTriggered") === true,
+        );
+
+        const surface = await page.evaluate(() => ({
+          errorHidden: document.getElementById("error-view")?.hidden,
+          runningHidden: document.getElementById("running-view")?.hidden,
+          resultHidden: document.getElementById("result-view")?.hidden,
+          message: document.getElementById("error-message")?.textContent,
+          operation: document.getElementById("error-operation")?.textContent,
+          announcement: document.getElementById("experience-announcement")?.textContent,
+          focusedId: document.activeElement?.id,
+          receiptHref: document.getElementById("download-receipt")?.getAttribute("href"),
+          receiptDownload: document
+            .getElementById("download-receipt")
+            ?.getAttribute("download"),
+          revokeCount: Reflect.get(window, "receiptRevokeCount"),
+          pageText: document.body.innerText,
+        }));
+
+        expect(surface).toMatchObject({
+          errorHidden: false,
+          runningHidden: true,
+          resultHidden: true,
+          message: "The evidence check could not be completed.",
+          operation: "Operation: operation-browser-1",
+          announcement: "Evidence check failed. Recovery choices are available.",
+          focusedId: "error-title",
+          receiptHref: null,
+          receiptDownload: null,
+          revokeCount: expectedRevokeCount,
+        });
+        expect(surface.pageText).not.toMatch(
+          /private receipt URL failure|private cascade render failure/i,
+        );
+        expect(pageErrors.join("\n")).not.toMatch(
+          /private receipt URL failure|private cascade render failure/i,
+        );
+        expect(pageErrors).toEqual([]);
+      } finally {
+        await browser.close();
+      }
+    },
+  );
 });
 
 describe("EvidenceOps guided experience state", () => {

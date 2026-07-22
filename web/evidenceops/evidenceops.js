@@ -463,12 +463,23 @@ async function runRequest(request, mode) {
     token = "";
     const result = await requestPromise;
     if (!isCurrentRun(run)) return;
+    const runningState = state;
+    try {
+      revealCascade(run, lastRequest, result);
+    } catch (error) {
+      state = runningState;
+      throw error;
+    }
     activeRun = null;
-    revealCascade(run, lastRequest, result);
   } catch (error) {
     elements.accessToken.value = "";
     token = "";
-    if (error?.name === "AbortError" || !isCurrentRun(run)) return;
+    if (!isCurrentRun(run)) return;
+    activeCascade?.cleanup();
+    activeCascade = null;
+    cascadeGeneration = 0;
+    revokeReceiptUrl();
+    lastResult = null;
     activeRun = null;
     const failure = boundedFailure(error);
     state = transitionExperience(state, { type: "RUN_FAILED", error: failure });

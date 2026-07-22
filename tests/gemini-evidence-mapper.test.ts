@@ -43,16 +43,17 @@ describe("GeminiEvidenceMapper", () => {
       project: "matchflight-test",
       location: "us-central1",
       model: "gemini-test-model",
-      resolvedModelVersion: "gemini-test-model-001",
       client,
     });
+    const abortController = new AbortController();
 
-    const proposal = await mapper.propose(request);
+    const proposal = await mapper.propose(request, { signal: abortController.signal });
 
     expect(proposal).toMatchObject({
       provider: "google-vertex-ai",
       mode: "vertex-ai",
       model: "gemini-test-model",
+      resolvedModelVersion: "gemini-test-model-001",
       usage: {
         promptTokenCount: 101,
         candidatesTokenCount: 31,
@@ -60,6 +61,34 @@ describe("GeminiEvidenceMapper", () => {
       },
     });
     expect(calls).toHaveLength(1);
+    const call = calls[0] as {
+      config: {
+        abortSignal?: AbortSignal;
+        responseJsonSchema: {
+          properties: {
+            outputs: {
+              items: {
+                properties: {
+                  outputId: { enum?: string[] };
+                  parentOutputIds: { items: { enum?: string[] } };
+                };
+              };
+            };
+          };
+        };
+      };
+    };
+    expect(call.config.abortSignal).toBe(abortController.signal);
+    expect(
+      call.config.responseJsonSchema.properties.outputs.items.properties.outputId.enum,
+    ).toEqual(["renewal-email"]);
+    expect(
+      call.config.responseJsonSchema.properties.outputs.items.properties.parentOutputIds
+        .items.enum,
+    ).toEqual(["renewal-email"]);
+    expect(JSON.stringify(call.config.responseJsonSchema)).not.toMatch(
+      /"pattern"|"minLength"|"maxLength"/,
+    );
     expect(calls[0]).toMatchObject({
       model: "gemini-test-model",
       config: {

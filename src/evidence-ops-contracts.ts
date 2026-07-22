@@ -61,34 +61,55 @@ export const EvidenceMapSchema = z
   })
   .strict();
 
-export const GEMINI_EVIDENCE_MAP_JSON_SCHEMA = {
-  type: "object",
-  additionalProperties: false,
-  required: ["formatVersion", "summary", "outputs"],
-  properties: {
-    formatVersion: { type: "string", enum: ["evidence-map/v1"] },
-    summary: { type: "string", minLength: 1, maxLength: 500 },
-    outputs: {
-      type: "array",
-      minItems: 1,
-      maxItems: 12,
-      items: {
-        type: "object",
-        additionalProperties: false,
-        required: ["outputId", "dependsOnSource", "parentOutputIds"],
-        properties: {
-          outputId: { type: "string", minLength: 1, maxLength: 128 },
-          dependsOnSource: { type: "boolean" },
-          parentOutputIds: {
-            type: "array",
-            maxItems: 12,
-            items: { type: "string", minLength: 1, maxLength: 128 },
+function buildGeminiEvidenceMapJsonSchema(allowedOutputIds?: readonly string[]) {
+  const outputIdentifier = {
+    type: "string",
+    description: "Copy one of the supplied output IDs exactly.",
+    ...(allowedOutputIds ? { enum: [...allowedOutputIds] } : {}),
+  } as const;
+  return {
+    type: "object",
+    additionalProperties: false,
+    required: ["formatVersion", "summary", "outputs"],
+    properties: {
+      formatVersion: { type: "string", enum: ["evidence-map/v1"] },
+      summary: {
+        type: "string",
+        description: "A concise summary of the proposed evidence dependencies.",
+      },
+      outputs: {
+        type: "array",
+        minItems: 1,
+        maxItems: 12,
+        items: {
+          type: "object",
+          additionalProperties: false,
+          required: ["outputId", "dependsOnSource", "parentOutputIds"],
+          properties: {
+            outputId: outputIdentifier,
+            dependsOnSource: { type: "boolean" },
+            parentOutputIds: {
+              type: "array",
+              maxItems: 12,
+              items: outputIdentifier,
+            },
           },
         },
       },
     },
-  },
-} as const;
+  } as const;
+}
+
+export const GEMINI_EVIDENCE_MAP_JSON_SCHEMA = buildGeminiEvidenceMapJsonSchema();
+
+export function geminiEvidenceMapJsonSchemaFor(
+  allowedOutputIds: readonly string[],
+) {
+  if (allowedOutputIds.length === 0) {
+    throw new TypeError("Gemini evidence-map schema requires at least one output ID");
+  }
+  return buildGeminiEvidenceMapJsonSchema(allowedOutputIds);
+}
 
 export type EvidenceOpsRequest = z.infer<typeof EvidenceOpsRequestSchema>;
 export type EvidenceMap = z.infer<typeof EvidenceMapSchema>;
@@ -109,13 +130,20 @@ export interface EvidenceMapProposal {
   usage?: EvidenceMapperUsage;
 }
 
+export interface EvidenceMapperRequestOptions {
+  signal?: AbortSignal;
+}
+
 export interface EvidenceMapper {
   readonly descriptor: {
     provider: EvidenceMapProposal["provider"];
     mode: EvidenceMapProposal["mode"];
     model: string;
   };
-  propose(request: EvidenceOpsRequest): Promise<EvidenceMapProposal>;
+  propose(
+    request: EvidenceOpsRequest,
+    options?: EvidenceMapperRequestOptions,
+  ): Promise<EvidenceMapProposal>;
 }
 
 export const EvidenceOpsResultSchema = z

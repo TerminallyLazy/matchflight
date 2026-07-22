@@ -28,6 +28,15 @@ import { projectPredictionResolution } from "./prediction-resolution.js";
 import { parseNdjson } from "./storage.js";
 
 const MAX_REQUEST_BYTES = 1_048_576;
+const DEFAULT_EVIDENCE_OPS_REQUEST_TIMEOUT_MS = 50_000;
+const MAX_EVIDENCE_OPS_REQUEST_TIMEOUT_MS = 55_000;
+
+class EvidenceOpsDeadlineError extends Error {
+  constructor() {
+    super("EvidenceOps request timed out");
+    this.name = "EvidenceOpsDeadlineError";
+  }
+}
 
 interface StartServerOptions {
   inputPath?: string;
@@ -44,6 +53,7 @@ interface StartServerOptions {
   evidenceOpsAccessToken?: string;
   evidenceOpsLogger?: (record: EvidenceOpsOperationLog) => void;
   evidenceOpsOperationIdFactory?: () => string;
+  evidenceOpsRequestTimeoutMs?: number;
   evidenceOpsDeployment?: {
     revision?: string;
     region?: string;
@@ -167,6 +177,7 @@ async function executeEvidenceOpsRequest(
   startedAt: number,
   requestDigest: string,
   stream: boolean,
+  requestTimeoutMs: number,
 ): Promise<void> {
   const operationId =
     options.evidenceOpsOperationIdFactory?.() ??
@@ -198,8 +209,16 @@ async function executeEvidenceOpsRequest(
     type: "request.accepted",
     candidateOutputCount: request.downstreamOutputs.length,
   });
+  const deadlineController = new AbortController();
+  const deadline = setTimeout(() => {
+    deadlineController.abort(new EvidenceOpsDeadlineError());
+  }, requestTimeoutMs);
   try {
-    const result = await runEvidenceOps(request, { mapper, onMilestone });
+    const result = await runEvidenceOps(request, {
+      mapper,
+      onMilestone,
+      signal: deadlineController.signal,
+    });
     emit({ type: "run.completed", result });
     writeEvidenceOpsOperationLog(options, createEvidenceOpsOperationLog({
       event: "evidenceops.completed",
@@ -232,13 +251,22 @@ async function executeEvidenceOpsRequest(
     }
     const rejected =
       error instanceof EvidenceOpsRejectedError || error instanceof ZodError;
-    json(response, rejected ? 422 : 502, {
-      error: rejected ? "evidenceops_rejected" : "evidence_mapper_unavailable",
+    const timedOut = error instanceof EvidenceOpsDeadlineError;
+    json(response, rejected ? 422 : timedOut ? 504 : 502, {
+      error: rejected
+        ? "evidenceops_rejected"
+        : timedOut
+          ? "evidence_mapper_timeout"
+          : "evidence_mapper_unavailable",
       message: rejected
         ? "The request or proposed dependency map did not pass deterministic validation."
-        : "The evidence mapper did not complete; no retraction was performed.",
+        : timedOut
+          ? "The evidence mapper exceeded the request deadline; no retraction was performed."
+          : "The evidence mapper did not complete; no retraction was performed.",
       runId: operationId,
     });
+  } finally {
+    clearTimeout(deadline);
   }
 }
 
@@ -247,6 +275,7 @@ async function handleEvidenceOpsRequest(
   response: ServerResponse,
   mapper: EvidenceMapper,
   options: StartServerOptions,
+  requestTimeoutMs: number,
 ): Promise<void> {
   if (!isSameHostOrigin(request)) {
     json(response, 403, { error: "forbidden" });
@@ -306,6 +335,7 @@ async function handleEvidenceOpsRequest(
     startedAt,
     requestDigest,
     wantsEvidenceOpsStream(request),
+    requestTimeoutMs,
   );
 }
 
@@ -351,6 +381,17 @@ export async function startServer(
   const publicDir = options.publicDir ?? join(process.cwd(), "public");
   const evidenceOpsPublicDir =
     options.evidenceOpsPublicDir ?? join(process.cwd(), "web", "evidenceops");
+  const evidenceOpsRequestTimeoutMs =
+    options.evidenceOpsRequestTimeoutMs ?? DEFAULT_EVIDENCE_OPS_REQUEST_TIMEOUT_MS;
+  if (
+    !Number.isSafeInteger(evidenceOpsRequestTimeoutMs) ||
+    evidenceOpsRequestTimeoutMs < 1 ||
+    evidenceOpsRequestTimeoutMs > MAX_EVIDENCE_OPS_REQUEST_TIMEOUT_MS
+  ) {
+    throw new TypeError(
+      `evidenceOpsRequestTimeoutMs must be a positive integer no greater than ${MAX_EVIDENCE_OPS_REQUEST_TIMEOUT_MS}`,
+    );
+  }
   const server = createServer(async (request, response) => {
     try {
       const url = new URL(request.url ?? "/", `http://${request.headers.host ?? "localhost"}`);
@@ -445,7 +486,13 @@ export async function startServer(
           });
           return;
         }
-        await handleEvidenceOpsRequest(request, response, mapper, options);
+        await handleEvidenceOpsRequest(
+          request,
+          response,
+          mapper,
+          options,
+          evidenceOpsRequestTimeoutMs,
+        );
         return;
       }
       if (request.method === "GET") {

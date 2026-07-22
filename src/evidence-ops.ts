@@ -18,6 +18,31 @@ export class EvidenceOpsRejectedError extends Error {
   }
 }
 
+async function awaitWithAbortSignal<T>(
+  promise: Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  if (!signal) return promise;
+  signal.throwIfAborted();
+  return new Promise<T>((resolvePromise, reject) => {
+    let settled = false;
+    const settle = (callback: () => void) => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener("abort", onAbort);
+      callback();
+    };
+    const onAbort = () => {
+      settle(() => reject(signal.reason ?? new Error("EvidenceOps request aborted")));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => settle(() => resolvePromise(value)),
+      (error: unknown) => settle(() => reject(error)),
+    );
+  });
+}
+
 function validateAndOrderMap(requestIds: readonly string[], input: unknown): EvidenceMap["outputs"] {
   const map = EvidenceMapSchema.parse(input);
   const requestIdSet = new Set(requestIds);
@@ -97,10 +122,19 @@ export async function runEvidenceOps(
     now?: () => Date;
     runIdFactory?: () => string;
     onMilestone?: EvidenceOpsMilestoneObserver;
+    signal?: AbortSignal;
   },
 ): Promise<EvidenceOpsResult> {
   const request = EvidenceOpsRequestSchema.parse(input);
-  const proposal = await options.mapper.propose(request);
+  options.signal?.throwIfAborted();
+  const proposal = await awaitWithAbortSignal(
+    options.mapper.propose(
+      request,
+      options.signal ? { signal: options.signal } : undefined,
+    ),
+    options.signal,
+  );
+  options.signal?.throwIfAborted();
   if (
     proposal.provider !== options.mapper.descriptor.provider ||
     proposal.mode !== options.mapper.descriptor.mode ||

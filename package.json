@@ -27,6 +27,7 @@
     "copy:public-fonts": "node scripts/copy-public-fonts.mjs",
     "test:browser": "playwright test",
     "test:browser:evidenceops": "playwright test --config playwright.evidenceops.config.ts",
+    "verify:evidenceops-deployment": "node scripts/verify-evidenceops-deployment.mjs",
     "verify:public": "node scripts/verify-public-surface.mjs",
     "record:public-demo": "node scripts/record-public-demo.mjs",
     "demo": "tsx src/cli.ts replay --input fixtures/correction-goal.ndjson --output artifacts/correction-report.json",

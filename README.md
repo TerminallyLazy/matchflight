@@ -28,7 +28,7 @@ npm run dev:evidenceops
 
 Open <http://127.0.0.1:4176/evidenceops/>. The local badge must read `LOCAL FIXTURE · DETERMINISTIC`; this path does not prove Gemini or Google Cloud execution. Production `serve-evidenceops` fails closed unless `GOOGLE_CLOUD_PROJECT` is supplied and uses the current `@google/genai` SDK through Vertex AI.
 
-The original `public/` proof remains byte-allowlisted and read-only. The EvidenceOps interface is mounted from a separate server-only directory so a writable hackathon workflow cannot weaken the published static contract. Architecture, Cloud Run gates, business plan, submission draft, and evidence ledgers are in [`docs/xprize/`](docs/xprize/README.md).
+GitHub Pages remains the static MatchFlight overview; it is not the live EvidenceOps endpoint. The original `public/` proof remains byte-allowlisted and read-only. The EvidenceOps interface is mounted from a separate server-only directory so a writable hackathon workflow cannot weaken the published static contract. A Cloud Run URL may be added to Devpost only after `npm run verify:evidenceops-deployment` passes against that exact deployment. Architecture, Cloud Run gates, business plan, submission draft, and evidence ledgers are in [`docs/xprize/`](docs/xprize/README.md).
 
 ## Expected replay summary
 

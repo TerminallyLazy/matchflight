@@ -34,6 +34,8 @@ This is not a generic chat wrapper. The useful output is a validated evidence gr
 
 Before submission, replace this paragraph with the actual project, region, Cloud Run revision, service-account boundary, model version, and sanitized log evidence. Do not claim a fixture run as Google Cloud use.
 
+GitHub Pages is the static MatchFlight overview, not the live EvidenceOps endpoint. Add the exact Cloud Run URL to Devpost only after `npm run verify:evidenceops-deployment` passes against that deployment. A local or deployed fixture is never Gemini execution or Cloud Run proof.
+
 ## Business and traction
 
 Category: Small Business Services.
@@ -48,6 +50,8 @@ As of this draft: `[EXTERNAL USERS UNPROVED]`, `[REVENUE UNPROVED]`, and `[EXPEN
 
 The local fixture can demonstrate the deterministic experience, but the final video must use the deployed Vertex AI path and visibly identify the model mode.
 
+The final three-minute recording must show, in order: configured runtime → one live sample → completed milestones → correction cascade → receipt → sanitized Cloud Logging. Project identity, deployment revision, live URL, and video stay evidence-gated until primary records and the deployment-verifier proof exist.
+
 ## Provenance and safety
 
 MatchFlight's original correction-aware engine and static synthetic demonstration existed before this EvidenceOps branch and are disclosed as starting technology. The generic evidence workflow, Gemini mapper, server endpoint, UI, logging boundary, deployment packaging, and competition evidence pack are hackathon-specific work.
@@ -60,3 +64,5 @@ Inputs during the competition are restricted to public or sanitized material. Th
 - Source branch/commit: `[UNPROVED URL AND COMMIT]`
 - Three-minute video: `[UNPROVED URL]`
 - Evidence appendix: `[PRIVATE JUDGE-SAFE LOCATION OR N/A]`
+
+External users, revenue, expenses, project identity, deployment revision, live URL, and video remain unresolved evidence gates wherever their markers remain above. Do not replace a marker with a fixture result, inference, or invented value.

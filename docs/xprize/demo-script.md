@@ -1,6 +1,8 @@
 # Three-minute demo script
 
-Use the deployed Vertex AI revision. Do not record the local fixture as the competition proof.
+Use the exact deployed Vertex AI revision only after `npm run verify:evidenceops-deployment` passes against it. Do not record the local fixture as the competition proof; fixture evidence is never Gemini or Cloud Run proof. GitHub Pages is the static MatchFlight overview, not the live EvidenceOps endpoint.
+
+The recording sequence is fixed: configured runtime → one live sample → completed milestones → correction cascade → receipt → sanitized Cloud Logging. Do not splice fixture output into this sequence.
 
 ## 0:00–0:25 — problem and boundary
 
@@ -22,7 +24,7 @@ On the result view, say:
 
 “Gemini proposed the direct and parent-output links using structured JSON. MatchFlight rejected any unknown, omitted, duplicate, self-referential, or cyclic graph before it could act.”
 
-Show the mapper provenance and mapper summary. Do not claim Gemini made the retraction decision.
+Show the completed request, mapper, graph-validation, revision, and terminal milestones in order. Then show the mapper provenance and mapper summary. Do not claim Gemini made the retraction decision.
 
 ## 1:35–2:10 — correction cascade
 
@@ -44,4 +46,4 @@ Briefly show the corresponding sanitized Cloud Logging entry in a second tab or 
 
 “Our first offer is a fixed-scope evidence-integrity sprint for small-business AI workflows. We have `[REAL EXTERNAL USER COUNT]`, `$[REAL REVENUE]` in verified revenue, and `$[REAL EXPENSES]` in recorded expenses.”
 
-Only say those numbers if reconciled to primary evidence. End on the authority strip and deployed URL.
+Only say those numbers if reconciled to primary evidence. External users, revenue, expenses, Google Cloud project identity, deployment revision, live URL, and video remain evidence-gated until primary records exist. End on the authority strip and the verifier-passed deployed URL.

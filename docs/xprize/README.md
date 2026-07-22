@@ -58,6 +58,18 @@ MATCHFLIGHT_PUBLIC_DEMO=false \
 
 Do not treat a successful local build or fixture run as completion of this gate.
 
+After deploying an authorized purpose-specific revision, verify that exact HTTPS endpoint before treating it as live proof:
+
+```bash
+MATCHFLIGHT_EVIDENCEOPS_BASE_URL=https://your-cloud-run-revision-url \
+MATCHFLIGHT_EVIDENCEOPS_TOKEN=your-optional-bearer-capability \
+npm run verify:evidenceops-deployment
+```
+
+The verifier requires configured `google-vertex-ai` health metadata, a region and deployment revision, and one exact completed live sample with the bounded authority contract. It prints a sanitized proof containing identifiers, model metadata, counts, reason codes, and authority values—never the original or corrected source. Add the verified Cloud Run URL to Devpost only after this command passes against it. GitHub Pages remains the static MatchFlight overview and must not be presented as the live EvidenceOps endpoint.
+
+Fixture output is useful for local deterministic testing, but it is never Gemini execution or Cloud Run deployment proof.
+
 ## Submission evidence still required
 
 - Owner attestation for the new-business eligibility boundary.
@@ -66,6 +78,8 @@ Do not treat a successful local build or fixture run as completion of this gate.
 - Real external customer interactions, usage, revenue, and expenses entered in the ledgers under `docs/xprize/evidence/`.
 - A final public demo captured from the deployed revision.
 - Submission text reconciled to actual evidence; all `[UNPROVED]` markers resolved or disclosed.
+
+External users, revenue, expenses, Google Cloud project identity, deployment revision, live URL, and final video remain evidence-gated until their primary records exist. Do not infer any of them from local fixtures, a successful build, or this implementation candidate.
 
 Competition references: [challenge page](https://xprize.devpost.com/), [rules](https://xprize.devpost.com/rules), and [FAQ](https://xprize.devpost.com/details/faq).
 

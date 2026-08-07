@@ -58,6 +58,22 @@ describe("human correction review", () => {
     expect(() =>
       createCorrectionCloseoutRecord(result, [], "2026-08-07T12:00:00.000Z"),
     ).toThrow("Every retracted output must be confirmed exactly once");
+    expect(() => createCorrectionCloseoutRecord(
+      result,
+      ["renewal-email", "renewal-email"],
+      "2026-08-07T12:00:00.000Z",
+    )).toThrow("Every retracted output must be confirmed exactly once");
+    expect(() => createCorrectionCloseoutRecord(
+      result,
+      ["renewal-email"],
+      "not-a-timestamp",
+    )).toThrow(TypeError);
+    expect(() => createCorrectionCloseoutRecord(
+      result,
+      ["renewal-email"],
+      "2026-08-07T12:00:00.000Z",
+      "unsupported",
+    )).toThrow("Unsupported correction closeout mode");
   });
 
   it("labels the renewal workspace as synthetic demo evidence", () => {
@@ -82,6 +98,8 @@ describe("human correction review", () => {
       artifacts,
       new Map([["renewal-email", artifacts[0]!.corrected]]),
     )).toEqual(["renewal-email"]);
+    expect(() => verifiedDemoArtifactIds(artifacts, {} as Map<string, string>))
+      .toThrow("Demo artifact verification requires artifacts and current content");
     expect(demoRemediationArtifacts({
       workflowName: "Customer renewal quote",
       sourceKey: "pricing-policy",

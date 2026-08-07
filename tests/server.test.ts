@@ -294,6 +294,7 @@ describe("MatchFlight HTTP surface", () => {
       "error-view",
       "editor-view",
       "cascade-panel",
+      "correction-review-panel",
       "correction-review-kicker",
       "correction-review-title",
       "correction-review-copy",

@@ -110,7 +110,7 @@ const elements = {
   receiptScope: byId("receipt-scope"),
   receiptAuthority: byId("receipt-authority"),
   receiptId: byId("receipt-id"),
-  correctionReviewPanel: byId("correction-review-title").closest(".correction-review-panel"),
+  correctionReviewPanel: byId("correction-review-panel"),
   correctionReviewKicker: byId("correction-review-kicker"),
   correctionReviewTitle: byId("correction-review-title"),
   correctionReviewCopy: byId("correction-review-copy"),
@@ -826,7 +826,6 @@ elements.correctionQueue.addEventListener("click", (event) => {
   const status = item?.querySelector("code");
   if (!artifact || !item || !content || !status) return;
   content.textContent = artifact.corrected;
-  if (content.textContent !== artifact.corrected) return;
   item.dataset.state = "confirmed";
   status.textContent = "Corrected + verified";
   button.disabled = true;

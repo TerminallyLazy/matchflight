@@ -475,6 +475,16 @@ test("runs the complete guided Vertex path with truthful milestones and authorit
     await expect(page.getByText("Financial authority", { exact: true }).first().locator("..")).toContainText(
       "None",
     );
+    const closeout = page.locator("#download-human-review");
+    const corrections = page.locator('button[data-demo-action="apply-correction"]');
+    await expect(corrections).toHaveCount(3);
+    await expect(closeout).toHaveAttribute("aria-disabled", "true");
+    await corrections.nth(0).click();
+    await corrections.nth(1).click();
+    await expect(closeout).toHaveAttribute("aria-disabled", "true");
+    await corrections.nth(2).click();
+    await expect(closeout).toHaveAttribute("aria-disabled", "false");
+    await expect(closeout).toHaveAttribute("href", /^blob:/);
     expect(runtime.requests).toHaveLength(1);
     expectExactSubmission({
       submission: runtime.requests[0]!,

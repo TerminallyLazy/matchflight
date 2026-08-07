@@ -76,7 +76,11 @@ export function createCorrectionCloseoutRecord(
   ) {
     throw new TypeError("Every retracted output must be confirmed exactly once");
   }
-  if (new Date(recordedAt).toISOString() !== recordedAt) {
+  const parsedRecordedAt = new Date(recordedAt);
+  if (
+    Number.isNaN(parsedRecordedAt.getTime()) ||
+    parsedRecordedAt.toISOString() !== recordedAt
+  ) {
     throw new TypeError("recordedAt must be an ISO timestamp");
   }
   if (reviewMode !== "operator_attestation" && reviewMode !== "internal_demo_sandbox") {

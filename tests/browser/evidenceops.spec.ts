@@ -467,7 +467,7 @@ test("runs the complete guided Vertex path with truthful milestones and authorit
     await expect(page.getByText("Source revision applied", { exact: true })).toBeVisible();
     await expect(
       page.getByRole("heading", {
-        name: "Every affected decision changes with the source",
+        name: "Every affected submitted output changes with the source",
       }),
     ).toBeVisible();
     await expect(page.getByText("3 downstream outputs retracted", { exact: true })).toBeVisible();
@@ -1393,7 +1393,7 @@ test.describe("remote public EvidenceOps deployment", () => {
         ).toBeVisible({ timeout: 90_000 });
         await expect(
           page.getByRole("heading", {
-            name: "Every affected decision changes with the source",
+            name: "Every affected submitted output changes with the source",
           }),
         ).toBeVisible();
         await expect(

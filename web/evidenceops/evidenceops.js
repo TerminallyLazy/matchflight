@@ -13,6 +13,12 @@ import {
   createWorkflowEditor,
 } from "./workflow-editor.js";
 import { renderCascade } from "./cascade-renderer.js";
+import {
+  correctionQueueItems,
+  createCorrectionCloseoutRecord,
+  demoRemediationArtifacts,
+  verifiedDemoArtifactIds,
+} from "./correction-review.js";
 
 function mapperCompletion(mode) {
   return mode === "fixture"
@@ -104,6 +110,14 @@ const elements = {
   receiptScope: byId("receipt-scope"),
   receiptAuthority: byId("receipt-authority"),
   receiptId: byId("receipt-id"),
+  correctionReviewPanel: byId("correction-review-title").closest(".correction-review-panel"),
+  correctionReviewKicker: byId("correction-review-kicker"),
+  correctionReviewTitle: byId("correction-review-title"),
+  correctionReviewCopy: byId("correction-review-copy"),
+  correctionQueue: byId("correction-queue"),
+  correctionReviewStatus: byId("correction-review-status"),
+  correctionReviewBoundary: byId("correction-review-boundary"),
+  downloadHumanReview: byId("download-human-review"),
   operationDetails: byId("operation-details"),
   operationLog: byId("operation-log"),
   runAnother: byId("run-another"),
@@ -125,6 +139,8 @@ let activeRun = null;
 let activeCascade = null;
 let cascadeGeneration = 0;
 let receiptUrl = null;
+let humanReviewUrl = null;
+let activeDemoArtifacts = null;
 let healthGeneration = 0;
 let activeHealthCheck = null;
 
@@ -321,11 +337,180 @@ function replaceReceipt(result) {
   elements.downloadReceipt.setAttribute("aria-disabled", "false");
 }
 
+function revokeHumanReviewUrl() {
+  if (humanReviewUrl !== null) {
+    URL.revokeObjectURL(humanReviewUrl);
+    humanReviewUrl = null;
+  }
+  elements.downloadHumanReview.removeAttribute("href");
+  elements.downloadHumanReview.removeAttribute("download");
+  elements.downloadHumanReview.setAttribute("aria-disabled", "true");
+}
+
+function updateHumanReview(result) {
+  const items = correctionQueueItems(result);
+  let confirmedOutputIds;
+  if (activeDemoArtifacts === null) {
+    for (const input of elements.correctionQueue.querySelectorAll("input")) {
+      input.closest("li").dataset.state = input.checked ? "confirmed" : "pending";
+      input.closest("li").querySelector("code").textContent = input.checked
+        ? "Remediation confirmed"
+        : "Awaiting human remediation";
+    }
+    confirmedOutputIds = [...elements.correctionQueue.querySelectorAll(
+      'li[data-state="confirmed"]',
+    )].map((item) => item.dataset.outputId);
+  } else {
+    const currentContentById = new Map(
+      [...elements.correctionQueue.querySelectorAll("li")].map((item) => [
+        item.dataset.outputId,
+        item.querySelector("[data-demo-content]")?.textContent,
+      ]),
+    );
+    confirmedOutputIds = verifiedDemoArtifactIds(
+      [...activeDemoArtifacts.values()],
+      currentContentById,
+    );
+    const confirmed = new Set(confirmedOutputIds);
+    for (const item of elements.correctionQueue.querySelectorAll("li")) {
+      item.dataset.state = confirmed.has(item.dataset.outputId) ? "confirmed" : "pending";
+    }
+  }
+
+  revokeHumanReviewUrl();
+  if (items.length === 0) {
+    elements.correctionReviewStatus.textContent = "No affected outputs require human remediation.";
+    return;
+  }
+  elements.correctionReviewStatus.textContent =
+    activeDemoArtifacts === null
+      ? `${confirmedOutputIds.length} of ${items.length} remediations confirmed`
+      : `${confirmedOutputIds.length} of ${items.length} synthetic artifacts corrected`;
+  if (confirmedOutputIds.length !== items.length) return;
+
+  try {
+    const record = createCorrectionCloseoutRecord(
+      result,
+      confirmedOutputIds,
+      new Date().toISOString(),
+      activeDemoArtifacts === null
+        ? "operator_attestation"
+        : "internal_demo_sandbox",
+    );
+    const blob = new Blob([`${JSON.stringify(record, null, 2)}\n`], {
+      type: "application/json",
+    });
+    humanReviewUrl = URL.createObjectURL(blob);
+    elements.downloadHumanReview.href = humanReviewUrl;
+    elements.downloadHumanReview.download =
+      `${result.runId.replace(/[^a-zA-Z0-9._-]/g, "-")}-correction-closeout.json`;
+    elements.downloadHumanReview.setAttribute("aria-disabled", "false");
+    elements.correctionReviewStatus.textContent =
+      activeDemoArtifacts === null
+        ? `All ${items.length} remediations confirmed by the operator`
+        : `All ${items.length} synthetic artifacts corrected and verified here`;
+  } catch {
+    elements.correctionReviewStatus.textContent = "Correction closeout export is unavailable.";
+  }
+}
+
+function renderHumanReview(result, request) {
+  revokeHumanReviewUrl();
+  elements.correctionQueue.replaceChildren();
+  const items = correctionQueueItems(result);
+  const demoArtifacts = demoRemediationArtifacts(request, result);
+  const demoMode = items.length > 0 && demoArtifacts.length === items.length;
+  activeDemoArtifacts = demoMode
+    ? new Map(demoArtifacts.map((artifact) => [artifact.outputId, artifact]))
+    : null;
+  elements.correctionReviewPanel.dataset.mode = demoMode ? "demo" : "operator";
+  elements.correctionReviewKicker.textContent = demoMode
+    ? "Internal demo workspace / 03"
+    : "Human remediation / 03";
+  elements.correctionReviewTitle.textContent = demoMode
+    ? "Repair the affected work"
+    : "Confirm external remediation";
+  elements.correctionReviewCopy.textContent = demoMode
+    ? "This synthetic workspace makes the correction visible end to end. Apply the corrected version to each affected artifact; MatchFlight verifies the exact demo state before enabling the closeout."
+    : "MatchFlight does not change external systems. After a person remediates each item where it lives, confirm it here to export a bounded closeout record.";
+  elements.correctionReviewBoundary.textContent = demoMode
+    ? "Internal demonstration only. These synthetic artifacts are not customer, pilot, revenue, or external-system evidence."
+    : "Operator attestation only. MatchFlight neither performs nor verifies the external remediation.";
+  elements.downloadHumanReview.textContent = demoMode
+    ? "Download demo closeout JSON"
+    : "Download correction closeout JSON";
+  elements.correctionQueue.setAttribute(
+    "aria-label",
+    demoMode ? "Synthetic remediation workspace" : "Human correction queue",
+  );
+
+  for (const output of items) {
+    const item = document.createElement("li");
+    item.dataset.state = "pending";
+    item.dataset.outputId = output.outputId;
+    if (demoMode) {
+      const artifact = activeDemoArtifacts.get(output.outputId);
+      const article = document.createElement("article");
+      const heading = document.createElement("div");
+      const identity = document.createElement("div");
+      const id = document.createElement("strong");
+      const label = document.createElement("span");
+      const status = document.createElement("code");
+      const content = document.createElement("p");
+      const button = document.createElement("button");
+      article.className = "demo-artifact";
+      heading.className = "demo-artifact__heading";
+      content.className = "demo-artifact__content";
+      content.dataset.demoContent = "";
+      button.className = "button button--quiet";
+      button.type = "button";
+      button.dataset.demoAction = "apply-correction";
+      button.dataset.outputId = output.outputId;
+      id.textContent = output.outputId;
+      label.textContent = `${artifact.label} · synthetic`;
+      status.textContent = "Needs correction";
+      content.textContent = artifact.stale;
+      button.textContent = "Apply corrected sandbox version";
+      button.setAttribute(
+        "aria-label",
+        `Apply corrected sandbox version to ${output.outputId}`,
+      );
+      identity.append(id, label);
+      heading.append(identity, status);
+      article.append(heading, content, button);
+      item.append(article);
+      elements.correctionQueue.append(item);
+      continue;
+    }
+
+    const label = document.createElement("label");
+    const input = document.createElement("input");
+    const copy = document.createElement("span");
+    const id = document.createElement("strong");
+    const summary = document.createElement("span");
+    const status = document.createElement("code");
+    input.type = "checkbox";
+    input.dataset.outputId = output.outputId;
+    input.setAttribute(
+      "aria-label",
+      `Confirm external remediation for ${output.outputId}`,
+    );
+    id.textContent = output.outputId;
+    summary.textContent = output.summary;
+    status.textContent = "Awaiting human remediation";
+    copy.append(id, summary);
+    label.append(input, copy, status);
+    item.append(label);
+    elements.correctionQueue.append(item);
+  }
+  updateHumanReview(result);
+}
+
 function shortDigest(value) {
   return `${value.slice(0, 12)}…${value.slice(-8)}`;
 }
 
-function renderValidatedResult(result) {
+function renderValidatedResult(result, request) {
   elements.retractedCount.textContent = String(result.outcome.retractedOutputIds.length);
   elements.workflowResult.textContent = `${result.workflowName} · ${result.sourceKey}`;
   elements.originalDigest.textContent = shortDigest(result.revisions.original.semanticDigest);
@@ -378,13 +563,14 @@ function renderValidatedResult(result) {
     2,
   );
   elements.operationDetails.open = false;
+  renderHumanReview(result, request);
   replaceReceipt(result);
 }
 
 function revealCascade(run, request, result) {
   lastResult = result;
   state = transitionExperience(state, { type: "RUN_COMPLETED", result });
-  renderValidatedResult(result);
+  renderValidatedResult(result, request);
   renderExperience();
 
   activeCascade?.cleanup();
@@ -503,6 +689,8 @@ async function runRequest(request, mode) {
   activeCascade = null;
   cascadeGeneration = 0;
   revokeReceiptUrl();
+  revokeHumanReviewUrl();
+  activeDemoArtifacts = null;
   lastResult = null;
   lastRequest = structuredClone(request);
 
@@ -549,6 +737,8 @@ async function runRequest(request, mode) {
     activeCascade = null;
     cascadeGeneration = 0;
     revokeReceiptUrl();
+    revokeHumanReviewUrl();
+    activeDemoArtifacts = null;
     lastResult = null;
     activeRun = null;
     const failure = boundedFailure(error);
@@ -610,6 +800,8 @@ elements.runAnother.addEventListener("click", () => {
   activeCascade = null;
   cascadeGeneration = 0;
   revokeReceiptUrl();
+  revokeHumanReviewUrl();
+  activeDemoArtifacts = null;
   lastRequest = null;
   lastResult = null;
   if (runtime?.configured === true) {
@@ -625,6 +817,31 @@ elements.runAnother.addEventListener("click", () => {
 elements.downloadReceipt.addEventListener("click", (event) => {
   if (receiptUrl === null) event.preventDefault();
 });
+elements.correctionQueue.addEventListener("click", (event) => {
+  const button = event.target.closest?.('button[data-demo-action="apply-correction"]');
+  if (!button || lastResult === null || activeDemoArtifacts === null) return;
+  const artifact = activeDemoArtifacts.get(button.dataset.outputId);
+  const item = button.closest("li");
+  const content = item?.querySelector("[data-demo-content]");
+  const status = item?.querySelector("code");
+  if (!artifact || !item || !content || !status) return;
+  content.textContent = artifact.corrected;
+  if (content.textContent !== artifact.corrected) return;
+  item.dataset.state = "confirmed";
+  status.textContent = "Corrected + verified";
+  button.disabled = true;
+  button.textContent = "Correction applied";
+  button.setAttribute("aria-label", `Correction applied to ${artifact.outputId}`);
+  updateHumanReview(lastResult);
+  announce(`${artifact.label} corrected in the internal demo workspace.`);
+});
+elements.correctionQueue.addEventListener("change", () => {
+  if (lastResult === null) return;
+  updateHumanReview(lastResult);
+});
+elements.downloadHumanReview.addEventListener("click", (event) => {
+  if (humanReviewUrl === null) event.preventDefault();
+});
 elements.inspectLog.addEventListener("click", () => {
   elements.operationDetails.open = true;
   elements.operationDetails.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -637,6 +854,8 @@ window.addEventListener("beforeunload", () => {
   editor?.destroy();
   elements.accessToken.value = "";
   revokeReceiptUrl();
+  revokeHumanReviewUrl();
+  activeDemoArtifacts = null;
 });
 
 async function initialize() {

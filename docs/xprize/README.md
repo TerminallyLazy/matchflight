@@ -13,6 +13,7 @@ MatchFlight EvidenceOps helps small businesses find every AI-generated output th
 - Same-origin API boundary, optional bearer capability, 1 MiB request cap, bounded field lengths, and a 12-output maximum.
 - A 50-second application deadline aborts local waiting and prevents deterministic revision work from continuing after timeout; the SDK signal does not guarantee cancellation of provider-side work or charges.
 - Structured operation records contain digests, provenance, counts, latency, and token usage—not submitted source text.
+- A three-artifact synthetic remediation workspace for the committed renewal demo, plus operator attestation for custom workflows; the bounded closeout explicitly distinguishes demo verification from external-system evidence.
 - Container and guarded Cloud Run deployment script.
 
 ## Run the explicit local fixture

@@ -8,17 +8,19 @@ MatchFlight EvidenceOps
 
 ## One-line description
 
-Gemini maps which AI-generated business outputs depend on a changing source; MatchFlight deterministically validates the graph and retracts every affected downstream decision.
+Gemini maps which submitted AI outputs may depend on a corrected business fact; MatchFlight validates the chain, flags the affected work, and guides a human closeout.
 
 ## The problem
 
-Small businesses increasingly use AI to draft renewal emails, update CRM notes, and roll values into forecasts. One policy or pricing fact can spread through several agents and tools. When that source is corrected, the organization may fix the first output but miss the transitive dependents. This creates an operational integrity gap: teams need to know which conclusions relied on which version of reality.
+Small businesses increasingly use AI to draft renewal emails, update CRM notes, and roll values into forecasts. One policy or pricing fact can spread through several agents and tools. When that fact is corrected, a team may fix the first visible mistake but leave outdated work elsewhere. The business needs a practical answer to two questions: what can no longer be trusted, and has a person resolved every affected item?
 
 ## What we built
 
 MatchFlight EvidenceOps is a bounded evidence-correction workflow for AI-run small businesses. An operator supplies a workflow name, a source key, the original and corrected source, and up to twelve downstream output candidates.
 
-Gemini `[LIVE MODEL ID UNPROVED]` on Vertex AI proposes a structured dependency map. MatchFlight then takes over outside the model. It rejects invented IDs, omitted candidates, duplicate outputs, self-links, unknown parents, and graph cycles. A deterministic revision tracker records the source change, identifies direct and transitive dependents, marks them retracted, and returns a SHA-256 reproducibility receipt.
+Gemini `[LIVE MODEL ID UNPROVED]` on Vertex AI proposes a structured dependency map. MatchFlight then takes over outside the model. It rejects invented IDs, omitted candidates, duplicate outputs, self-links, unknown parents, and graph cycles. A deterministic revision tracker records the source change, identifies direct and transitive dependents within the submitted candidate set, marks them retracted, and returns a SHA-256 reproducibility receipt.
+
+The committed renewal example includes an internal synthetic workspace with an email, CRM note, and forecast. An operator applies the corrected demo versions, MatchFlight checks each artifact against the exact corrected sandbox state, and a closeout becomes available only when all affected artifacts pass. The closeout says `syntheticArtifacts: true` and `customerPilot: false`. Custom workflows retain a human correction queue: MatchFlight does not edit or claim to verify external systems.
 
 The model cannot sign, settle, custody, move funds, or grant financial authority. The application operation log contains request digests, mapper provenance, counts, latency, and token usage; it excludes the submitted source text.
 
@@ -27,6 +29,18 @@ The model cannot sign, settle, custody, move funds, or grant financial authority
 Dependency mapping is semantic. A rigid keyword system cannot reliably determine whether “included renewal value” depends on a pricing policy, or whether an account note feeds a forecast. Gemini handles that interpretation and returns bounded structured JSON. MatchFlight handles the parts that should not be probabilistic: allowed identities, complete candidate coverage, topology, revision order, retraction, and authority constraints.
 
 This is not a generic chat wrapper. The useful output is a validated evidence graph and machine-readable correction receipt.
+
+## How the business operates with AI
+
+`[UNPROVED LIVE OPERATION]` Gemini performs the semantic dependency-mapping step in the delivered evidence-integrity service. MatchFlight validates the proposal and produces the correction workspace. In the committed internal demo, a human repairs synthetic artifacts and MatchFlight verifies their bounded sandbox state. In a real workflow, a human performs remediation in the relevant business tools and attests to completion. The AI does not receive payment, signing, settlement, custody, or external write authority.
+
+Before submission, replace this marker with evidence from the deployed service: live Gemini provenance, completed-run logs, a real external workflow, and the actual division of work observed during that engagement.
+
+## Impact measurement
+
+For each consented external workflow, measure time to produce the validated map, affected candidates found, customer-confirmed precision and misses against customer-labeled ground truth, and time from detection to human closeout. Business outcomes are external users, paying users, repeat workflows, arms-length revenue, and customer evidence that the check prevented or shortened manual correction work.
+
+Current results remain `[EXTERNAL WORKFLOW IMPACT UNPROVED]`. Local fixtures, the internal synthetic workspace, team use, and automated tests do not count as customer impact.
 
 ## Google Cloud architecture
 
@@ -55,11 +69,11 @@ Replace a marker only after its value reconciles to the dated ledgers and primar
 
 ## What the demo proves
 
-`[UNPROVED LIVE DEMO]` The planned demo changes a renewal discount from 15% to 10%. Gemini proposes that a renewal email directly depends on the pricing policy and that an account note and forecast rollup depend transitively on that email. MatchFlight validates the graph and retracts all three outputs. The UI then shows the source revisions, mapper provenance, deterministic decision, reason code, receipt digest, and zero financial authority.
+`[UNPROVED LIVE DEMO]` The planned demo changes a renewal discount from 15% to 10%. Gemini proposes that a renewal email directly depends on the pricing policy and that an account note and forecast rollup depend transitively on that email. MatchFlight validates the graph and retracts all three candidates inside the check. The operator then corrects the three synthetic artifacts; MatchFlight verifies the bounded demo state and enables a closeout explicitly marked as non-customer evidence. The UI also shows source revisions, mapper provenance, deterministic decision, reason code, receipt digest, and zero financial authority.
 
-The local fixture can demonstrate the deterministic experience, but the final video must use the deployed Vertex AI path and visibly identify the model mode.
+The local fixture can demonstrate the deterministic experience, but the final video must use the deployed Vertex AI path and visibly identify the model mode. The internal sandbox may be completed in the video because its closeout truthfully identifies synthetic artifacts and `customerPilot: false`; do not present it as external user evidence.
 
-The final three-minute recording must show, in order: configured runtime → one live sample → completed milestones → correction cascade → receipt → sanitized Cloud Logging. Project identity, deployment revision, live URL, and video stay evidence-gated until primary records and the deployment-verifier proof exist.
+The final three-minute recording must show, in order: configured runtime → one live sample → completed milestones → correction cascade → human correction queue → receipt → sanitized Cloud Logging. Project identity, deployment revision, live URL, and video stay evidence-gated until primary records and the deployment-verifier proof exist.
 
 ## Provenance and safety
 

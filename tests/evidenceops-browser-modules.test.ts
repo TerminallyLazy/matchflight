@@ -42,6 +42,10 @@ const evidenceOpsClientSource = await readFile(
   new URL("../web/evidenceops/evidenceops-client.js", import.meta.url),
   "utf8",
 );
+const correctionReviewSource = await readFile(
+  new URL("../web/evidenceops/correction-review.js", import.meta.url),
+  "utf8",
+);
 
 function dataModuleUrl(source: string): string {
   return `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
@@ -51,12 +55,14 @@ const workflowEditorModuleUrl = dataModuleUrl(workflowEditorSource);
 const cascadeRendererModuleUrl = dataModuleUrl(cascadeRendererSource);
 const experienceStateModuleUrl = dataModuleUrl(experienceStateSource);
 const evidenceOpsClientModuleUrl = dataModuleUrl(evidenceOpsClientSource);
+const correctionReviewModuleUrl = dataModuleUrl(correctionReviewSource);
 const evidenceOpsControllerModuleUrl = dataModuleUrl(
   evidenceOpsControllerSource
     .replaceAll('from "./experience-state.js"', `from "${experienceStateModuleUrl}"`)
     .replaceAll('from "./evidenceops-client.js"', `from "${evidenceOpsClientModuleUrl}"`)
     .replaceAll('from "./workflow-editor.js"', `from "${workflowEditorModuleUrl}"`)
-    .replaceAll('from "./cascade-renderer.js"', `from "${cascadeRendererModuleUrl}"`),
+    .replaceAll('from "./cascade-renderer.js"', `from "${cascadeRendererModuleUrl}"`)
+    .replaceAll('from "./correction-review.js"', `from "${correctionReviewModuleUrl}"`),
 );
 
 function workflowEditorHarness(): string {

@@ -282,11 +282,11 @@ describe("MatchFlight HTTP surface", () => {
     expect(pageHtml).toContain('id="editor-view"');
     expect(pageHtml).toContain('id="cascade-panel"');
     expect(pageHtml).toContain('id="experience-announcement"');
-    expect(pageHtml).toContain("See every AI decision a corrected fact should change.");
+    expect(pageHtml).toContain("When a fact changes, find the AI work that can no longer be trusted.");
     expect(pageHtml).toContain('<script src="./evidenceops.js" type="module"></script>');
     expect(count(pageHtml, 'class="button button--primary"')).toBe(1);
-    expect(count(pageHtml, 'role="status"')).toBe(1);
-    expect(count(pageHtml, 'aria-live="polite"')).toBe(1);
+    expect(count(pageHtml, 'role="status"')).toBe(2);
+    expect(count(pageHtml, 'aria-live="polite"')).toBe(2);
 
     for (const id of [
       "ready-view",
@@ -294,6 +294,14 @@ describe("MatchFlight HTTP surface", () => {
       "error-view",
       "editor-view",
       "cascade-panel",
+      "correction-review-panel",
+      "correction-review-kicker",
+      "correction-review-title",
+      "correction-review-copy",
+      "correction-queue",
+      "correction-review-status",
+      "correction-review-boundary",
+      "download-human-review",
       "experience-announcement",
       "run-live-sample",
       "open-editor",
@@ -325,7 +333,7 @@ describe("MatchFlight HTTP surface", () => {
     );
     expect(pageHtml).toContain("Gemini maps");
     expect(pageHtml).toContain("MatchFlight validates");
-    expect(pageHtml).toContain("Correction retracts");
+    expect(pageHtml).toContain("Human resolves");
     expect(pageHtml).toContain("15% renewal discount");
     expect(pageHtml).toContain("10% renewal discount");
     expect(pageHtml).toContain('<button id="retry-live" class="button button--quiet" type="button">Retry live service</button>');

@@ -2,12 +2,15 @@ import { DemoContractError, validateDemoSequence } from "./contract.js";
 
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 
+const motionPreference = matchMedia("(prefers-reduced-motion: reduce)");
+
 const state = {
   sequence: null,
   index: 0,
   timer: null,
-  paused: false,
-  reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches,
+  inView: true,
+  paused: motionPreference.matches,
+  reducedMotion: motionPreference.matches,
 };
 
 function requireElement(id) {
@@ -37,7 +40,7 @@ const runtimeStatus = runtimeMode.closest(".runtime");
 if (runtimeStatus === null) throw new Error("Runtime status element is missing");
 const supportingSections = [
   ...document.querySelectorAll(
-    ".receipt-inspector, .authority-strip, .service-handoff, .second-invariant",
+    ".site-nav, .hero-actions, .receipt-inspector, .authority-strip, .service-handoff, .second-invariant",
   ),
 ];
 
@@ -77,6 +80,7 @@ function scheduleNextScene() {
   stopTimer();
   if (
     state.paused ||
+    !state.inView ||
     state.sequence === null ||
     state.index >= state.sequence.frameOrder.length - 1
   ) {
@@ -511,6 +515,7 @@ function failClosed(error) {
   supportingSections.forEach((section) => {
     section.hidden = true;
   });
+  failure.prepend(runtimeStatus);
   runtimeStatus.dataset.status = "failure";
   runtimeMode.textContent = "Evidence unavailable · fail closed";
 }
@@ -564,6 +569,91 @@ async function start() {
   }
 }
 
+// Keep the still underneath the video so a slow start or decoding error cannot blank the hero.
+function setupMotion() {
+  const video = requireElement("hero-motion");
+  const toggle = requireElement("motion-toggle");
+  let heroInView = true;
+  let paused = false;
+
+  function setPaused(value) {
+    paused = value;
+    toggle.setAttribute("aria-label", paused ? "Play animation" : "Pause animation");
+    toggle.hidden = false;
+  }
+
+  function syncPlayback() {
+    if (state.reducedMotion || paused || document.hidden || !heroInView || video.error) {
+      video.pause();
+      return;
+    }
+    video.play().catch((error) => {
+      // A browser can block even muted playback until the user interacts.
+      if (error.name === "NotAllowedError") setPaused(true);
+    });
+  }
+
+  video.addEventListener("playing", () => {
+    video.classList.add("ready");
+    toggle.hidden = false;
+  });
+  video.addEventListener("error", () => {
+    video.classList.remove("ready");
+    toggle.hidden = true;
+  });
+  toggle.addEventListener("click", () => {
+    setPaused(!paused);
+    syncPlayback();
+  });
+  motionPreference.addEventListener("change", () => {
+    state.reducedMotion = motionPreference.matches;
+    document.documentElement.dataset.motion = state.reducedMotion ? "reduced" : "full";
+    if (state.reducedMotion && !state.paused) togglePause();
+    syncPlayback();
+  });
+  document.addEventListener("visibilitychange", syncPlayback);
+  if ("IntersectionObserver" in window) {
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.target === video) {
+          heroInView = entry.isIntersecting;
+          syncPlayback();
+        } else {
+          // Do not advance the evidence timeline while someone is reading below it.
+          state.inView = entry.isIntersecting;
+          scheduleNextScene();
+        }
+      }
+    });
+    observer.observe(video);
+    observer.observe(recorder);
+  } else {
+    syncPlayback();
+  }
+}
+
+let copyTimer;
+requireElement("copy-command").addEventListener("click", async () => {
+  const command = requireElement("replay-command");
+  try {
+    await navigator.clipboard.writeText(command.textContent);
+    setText("copy-label", "Copied");
+  } catch {
+    window.getSelection()?.selectAllChildren(command);
+    setText("copy-label", "Selected");
+  }
+  clearTimeout(copyTimer);
+  copyTimer = setTimeout(() => setText("copy-label", "Copy"), 2200);
+});
+
+requireElement("watch-replay").addEventListener("click", replay);
+phaseRail.querySelectorAll("button").forEach((button, index) => {
+  button.addEventListener("click", () => {
+    if (!state.paused) togglePause();
+    showScene(index);
+  });
+});
+
 controls.pause.addEventListener("click", togglePause);
 controls.previous.addEventListener("click", () => showScene(state.index - 1));
 controls.next.addEventListener("click", () => showScene(state.index + 1));
@@ -580,3 +670,4 @@ recorder.addEventListener("keydown", (event) => {
 });
 
 start();
+setupMotion();

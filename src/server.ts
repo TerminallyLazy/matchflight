@@ -358,6 +358,9 @@ function serveStatic(response: ServerResponse, publicDir: string, pathname: stri
     ".json": "application/json; charset=utf-8",
     ".txt": "text/plain; charset=utf-8",
     ".woff2": "font/woff2",
+    ".svg": "image/svg+xml",
+    ".webm": "video/webm",
+    ".webp": "image/webp",
   };
   response.writeHead(200, {
     "Content-Type": contentTypes[extname(fullPath)] ?? "application/octet-stream",

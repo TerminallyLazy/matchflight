@@ -33,6 +33,9 @@ const expectedAllowlist = [
   "app.js",
   "artifacts/correction-receipt.json",
   "artifacts/correction-report.json",
+  "assets/landing/hero.webm",
+  "assets/landing/hero.webp",
+  "assets/landing/matchflight.svg",
   "contract.js",
   "demo-sequence.json",
   "demo-sequence.json.sha256",
@@ -48,12 +51,16 @@ const expectedAllowlist = [
   "styles.css",
 ] as const;
 
-const reviewedFavicon =
-  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b6f63'/%3E%3Cpath d='M17 43V20h8l7 11 7-11h8v23h-8V32l-7 10-7-10v11z' fill='white'/%3E%3C/svg%3E";
+const reviewedFavicon = "data:image/svg+xml," + (await readFile(join(repositoryRoot, "brand/v2/favicon.svg"), "utf8"))
+    .trim().replaceAll('"', "'").replace(/\s+/g, " ")
+    .replaceAll("<", "%3C").replaceAll(">", "%3E").replaceAll("#", "%23");
 const validIndex = [
   `<link rel="icon" href="${reviewedFavicon}" />`,
   '<link rel="stylesheet" href="./styles.css" />',
   '<script src="./app.js" type="module"></script>',
+  '<img src="./assets/landing/matchflight.svg" />',
+  '<img src="./assets/landing/hero.webp" />',
+  '<video src="./assets/landing/hero.webm"></video>',
   "",
 ].join("\n");
 const validStyles = [
@@ -101,6 +108,16 @@ describe.sequential("verifyPublicSurface", () => {
     const root = await createValidPublicTree();
 
     await expect(verifyPublicSurface(root)).resolves.toEqual(expectedAllowlist);
+  });
+
+  it("keeps the landing page and EvidenceOps on the same reviewed brand artwork", async () => {
+    const wordmark = await readFile(join(repositoryRoot, "brand/v2/matchflight-on-dark.svg"));
+    expect(await readFile(join(publicRoot, "assets/landing/matchflight.svg"))).toEqual(wordmark);
+    for (const [dir, prefix] of [["public", "."], ["web/evidenceops", ".."]]) {
+      const html = await readFile(join(repositoryRoot, dir, "index.html"), "utf8");
+      expect(html).toContain(`rel="icon" href="${reviewedFavicon}"`);
+      expect(html).toContain(`src="${prefix}/assets/landing/matchflight.svg"`);
+    }
   });
 
   it("maps every allowlisted path to the current reviewed SHA-256", async () => {
@@ -529,6 +546,7 @@ describe.sequential("verifyPublicSurface", () => {
       "",
     ),
     validIndex.replace('<link rel="stylesheet" href="./styles.css" />\n', ""),
+    validIndex.replace('<img src="./assets/landing/matchflight.svg" />\n', ""),
     validIndex.replace(`<link rel="icon" href="${reviewedFavicon}" />\n`, ""),
   ])("rejects a missing reviewed automatic load", async (source) => {
     const root = await createValidPublicTree();
@@ -538,6 +556,7 @@ describe.sequential("verifyPublicSurface", () => {
   });
 
   it.each([
+    validIndex.replace(reviewedFavicon, "data:image/svg+xml,%3Csvg/%3E"),
     validIndex.replace("./app.js", "data:text/javascript,alert(1)"),
     validIndex.replace("./styles.css", "data:text/css,body%7Bdisplay:none%7D"),
     `${validIndex}<img src="data:image/svg+xml,%3Csvg onload='alert(1)'/%3E" />\n`,

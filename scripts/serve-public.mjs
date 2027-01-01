@@ -19,6 +19,9 @@ const contentTypes = new Map([
   [".ndjson", "application/x-ndjson; charset=utf-8"],
   [".txt", "text/plain; charset=utf-8"],
   [".woff2", "font/woff2"],
+  [".svg", "image/svg+xml"],
+  [".webm", "video/webm"],
+  [".webp", "image/webp"],
   [".sha256", "text/plain; charset=utf-8"],
 ]);
 

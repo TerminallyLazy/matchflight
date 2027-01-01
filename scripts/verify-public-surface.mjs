@@ -9,6 +9,9 @@ const PUBLIC_SURFACE_ALLOWLIST = [
   "app.js",
   "artifacts/correction-receipt.json",
   "artifacts/correction-report.json",
+  "assets/landing/hero.webm",
+  "assets/landing/hero.webp",
+  "assets/landing/matchflight.svg",
   "contract.js",
   "demo-sequence.json",
   "demo-sequence.json.sha256",
@@ -56,8 +59,8 @@ const REVIEWED_ROOT_PATHS = [
   "/api/scores/stat-validation",
 ];
 const REVIEWED_FAVICON =
-  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b6f63'/%3E%3Cpath d='M17 43V20h8l7 11 7-11h8v23h-8V32l-7 10-7-10v11z' fill='white'/%3E%3C/svg%3E";
-const REVIEWED_HTML_LOADS = ["favicon", "module-script", "stylesheet"];
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 944 944' role='img' aria-label='MatchFlight'%3E %3Cg transform='translate(-154 -150)'%3E %3Cpath fill='%23ff5016' fill-rule='evenodd' d='M156 555C186 329 382 157 627 157C854 157 1040 317 1081 531Q1127 624 1061 715C1017 926 837 1086 611 1086C493 1086 383 1043 300 962C472 994 647 894 764 776C891 650 997 623 1058 683C1024 569 873 540 722 628C659 667 595 687 496 692C370 699 258 693 159 683Q156 666 154 634C327 663 575 641 704 584C493 610 291 598 156 555Z M810 485a52 52 0 1 0 104 0a52 52 0 1 0 -104 0Z M177 763Q395 766 631 714C531 797 358 857 230 873Q196 827 177 763Z'/%3E %3C/g%3E %3C/svg%3E";
+const REVIEWED_HTML_LOADS = ["brand", "favicon", "hero-motion", "hero-poster", "module-script", "stylesheet"];
 const REVIEWED_FONT_LOADS = [
   "./fonts/B612-Bold.woff2",
   "./fonts/B612-Regular.woff2",
@@ -784,7 +787,13 @@ function scanHtml(text, relativePath) {
     const attributes = HTML_AUTOMATIC_ATTRIBUTES.get(tagName) ?? [];
     for (const attribute of attributes) {
       const value = htmlAttribute(source, attribute);
-      if (value !== null) {
+      if (tagName === "img" && attribute === "src" && value === "./assets/landing/matchflight.svg") {
+        loads.push("brand");
+      } else if (tagName === "img" && attribute === "src" && value === "./assets/landing/hero.webp") {
+        loads.push("hero-poster");
+      } else if (tagName === "video" && attribute === "src" && value === "./assets/landing/hero.webm") {
+        loads.push("hero-motion");
+      } else if (value !== null) {
         automaticTargetError(relativePath);
       }
     }
@@ -975,7 +984,7 @@ export async function verifyPublicSurface(root) {
   for (const relativePath of files) {
     const bytes = await readFile(join(root, ...relativePath.split("/")));
     assets.push({ bytes, relativePath });
-    if (!relativePath.endsWith(".woff2")) {
+    if (!/\.(?:woff2|webp|webm)$/.test(relativePath)) {
       scanTextAsset(bytes.toString("utf8"), relativePath);
     }
   }

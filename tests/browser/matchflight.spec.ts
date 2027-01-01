@@ -64,6 +64,9 @@ test("serves public GET and HEAD assets below the configured mount", async ({ re
     ["./", "text/html"],
     ["./app.js", "text/javascript"],
     ["./styles.css", "text/css"],
+    ["./assets/landing/matchflight.svg", "image/svg+xml"],
+    ["./assets/landing/hero.webp", "image/webp"],
+    ["./assets/landing/hero.webm", "video/webm"],
     ["./demo-sequence.json", "application/json"],
     ["./health", "application/json"],
     ["./fixtures/correction-goal.ndjson", "application/x-ndjson"],
@@ -494,6 +497,11 @@ test("the complete interactive journey uses only the exact same-origin request a
   await pause(page);
   await page.waitForTimeout(1_500);
 
+  const home = page.getByRole("link", { name: "Sentinel MatchFlight home" });
+  await expect(home).toBeVisible();
+  await expect(home.locator("img")).toHaveAttribute("alt", "MatchFlight");
+  expect(await home.locator("img").evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+
   const automaticHttpRequests = requests.filter((url) => url.startsWith("http"));
   expect(automaticHttpRequests.length).toBeGreaterThan(8);
   expect(
@@ -504,6 +512,9 @@ test("the complete interactive journey uses only the exact same-origin request a
   const expectedPaths = [
     "/matchflight/",
     "/matchflight/app.js",
+    "/matchflight/assets/landing/hero.webm",
+    "/matchflight/assets/landing/hero.webp",
+    "/matchflight/assets/landing/matchflight.svg",
     "/matchflight/contract.js",
     "/matchflight/demo-sequence.json",
     "/matchflight/fonts/B612-Bold.woff2",

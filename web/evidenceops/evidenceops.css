@@ -108,19 +108,16 @@ a {
 }
 
 .brand {
-  width: max-content;
-  text-decoration: none;
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
-  font-size: 0.78rem;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  min-width: 0;
+  width: min(100%, 50vw, 224px);
 }
 
-.brand span {
-  color: var(--muted);
-}
-
-.brand strong {
-  color: var(--text);
+.brand img {
+  width: 100%;
+  height: auto;
 }
 
 .runtime {

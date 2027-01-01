@@ -3,41 +3,81 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" content="Inspectable TxLINE evidence and correction-aware prediction resolution" />
+    <meta name="description" content="When reality changes, MatchFlight identifies every conclusion that must change with it. Explore a synthetic replay and inspect the evidence behind each decision." />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'" />
-    <title>Sentinel MatchFlight</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b6f63'/%3E%3Cpath d='M17 43V20h8l7 11 7-11h8v23h-8V32l-7 10-7-10v11z' fill='white'/%3E%3C/svg%3E" />
+    <title>Sentinel MatchFlight — Portable state is not valid state.</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 944 944' role='img' aria-label='MatchFlight'%3E %3Cg transform='translate(-154 -150)'%3E %3Cpath fill='%23ff5016' fill-rule='evenodd' d='M156 555C186 329 382 157 627 157C854 157 1040 317 1081 531Q1127 624 1061 715C1017 926 837 1086 611 1086C493 1086 383 1043 300 962C472 994 647 894 764 776C891 650 997 623 1058 683C1024 569 873 540 722 628C659 667 595 687 496 692C370 699 258 693 159 683Q156 666 154 634C327 663 575 641 704 584C493 610 291 598 156 555Z M810 485a52 52 0 1 0 104 0a52 52 0 1 0 -104 0Z M177 763Q395 766 631 714C531 797 358 857 230 873Q196 827 177 763Z'/%3E %3C/g%3E %3C/svg%3E" />
     <link rel="stylesheet" href="./styles.css" />
     <script src="./app.js" type="module"></script>
   </head>
   <body>
     <header class="site-header">
-      <a class="brand" href="./" aria-label="Sentinel MatchFlight home">Sentinel <strong>MatchFlight</strong></a>
-      <p class="runtime"><span aria-hidden="true"></span><span id="runtime-mode">Validating deterministic contract</span></p>
-      <a href="https://github.com/TerminallyLazy/matchflight">View source</a>
+      <a class="brand" href="./" aria-label="Sentinel MatchFlight home">
+        <img src="./assets/landing/matchflight.svg" width="223" height="30" alt="MatchFlight" />
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="#flight-recorder">Replay</a>
+        <a href="#receipt-title">Evidence</a>
+        <a href="#service-handoff-title">Failure sprint</a>
+      </nav>
+      <a class="action source-link" href="https://github.com/TerminallyLazy/matchflight">
+        View source
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+          <path d="M3 13 13 3M4 3h9v9" />
+        </svg>
+      </a>
     </header>
     <main>
       <section class="hero" aria-labelledby="hero-title">
-        <p class="eyebrow">AGENT-NATIVE EVIDENCE INFRASTRUCTURE</p>
-        <p class="product-role">Flight recorder for autonomous decisions</p>
-        <h1 id="hero-title">Portable state is not valid state.</h1>
-        <p>When reality changes, MatchFlight identifies every conclusion that must change with it.</p>
-        <p>Every conclusion remains provisional until the complete public contract verifies.</p>
-        <div class="shell-command" aria-label="Repository-local replay command">
-          <span>shell / files / deterministic receipt</span>
-          <code>npm run matchflight -- replay --input fixtures/correction-goal.ndjson --output artifacts/correction-report.json</code>
+        <div class="hero-copy">
+          <p class="eyebrow product-role">Flight recorder for autonomous decisions</p>
+          <h1 id="hero-title">Portable state<br /> is <span>not valid state.</span></h1>
+          <p class="hero-summary">MatchFlight traces AI decisions back to their evidence. Correct a source and it retracts every conclusion that depends on it.</p>
+          <div class="hero-actions">
+            <a class="action primary" href="#flight-recorder" id="watch-replay">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M3 1.5v13L14 8Z" /></svg>
+              Watch replay
+            </a>
+            <a class="action" href="#service-handoff-title">Test an agent flow</a>
+          </div>
+        </div>
+        <figure class="hero-visual">
+          <img id="hero-poster" src="./assets/landing/hero.webp" width="1440" height="1080" fetchpriority="high" alt="Exploded flight recorder with linked glass evidence layers between titanium plates" />
+          <video id="hero-motion" src="./assets/landing/hero.webm" width="1440" height="1080" muted loop playsinline preload="none" aria-hidden="true"></video>
+          <button id="motion-toggle" type="button" aria-controls="hero-motion" aria-label="Pause animation" hidden>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+              <path class="pause-mark" d="M3 2h3v12H3zM10 2h3v12h-3z" />
+              <path class="play-mark" d="M3 1.5v13L14 8Z" />
+            </svg>
+          </button>
+        </figure>
+        <div class="shell-command" role="group" aria-label="Repository-local replay command">
+          <span class="shell-label">
+            <svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="m2 4 6 6-6 6m8-1h8" />
+            </svg>
+            Local replay
+          </span>
+          <code id="replay-command">npm run matchflight -- replay --input fixtures/correction-goal.ndjson --output artifacts/correction-report.json</code>
+          <button id="copy-command" type="button" title="Copy the replay command for a built repository checkout">
+            <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.35" fill="none" aria-hidden="true">
+              <rect x="5" y="5" width="9" height="9" rx="1.5" /><path d="M10 3V2H2v8h1" />
+            </svg>
+            <span id="copy-label" aria-live="polite">Copy</span>
+          </button>
         </div>
       </section>
       <section id="flight-recorder" class="flight-recorder" aria-labelledby="recorder-title" data-contract-state="loading">
         <header>
+          <h2 id="recorder-title">Follow a correction</h2>
           <p class="eyebrow">Synthetic TxLINE-shaped replay</p>
-          <h2 id="recorder-title">Evidence correction in four immutable scenes</h2>
+          <p class="runtime"><span aria-hidden="true"></span><span id="runtime-mode">Validating deterministic contract</span></p>
         </header>
         <ol id="phase-rail" aria-label="Flight recorder scenes">
-          <li data-scene-id="AGENT_OBSERVED"><span>01</span>Agent observed</li>
-          <li data-scene-id="AGENT_INFERRED"><span>02</span>Agent inferred</li>
-          <li data-scene-id="SOURCE_CORRECTED"><span>03</span>Source corrected</li>
-          <li data-scene-id="MATCHFLIGHT_RETRACTED"><span>04</span>MatchFlight retracted</li>
+          <li data-scene-id="AGENT_OBSERVED"><button type="button"><span>01</span>Agent observed</button></li>
+          <li data-scene-id="AGENT_INFERRED"><button type="button"><span>02</span>Agent inferred</button></li>
+          <li data-scene-id="SOURCE_CORRECTED"><button type="button"><span>03</span>Source corrected</button></li>
+          <li data-scene-id="MATCHFLIGHT_RETRACTED"><button type="button"><span>04</span>MatchFlight retracted</button></li>
         </ol>
         <article class="story-panel">
           <p id="story-label">Validating scene</p>
@@ -62,7 +102,7 @@
             <desc id="graph-description">Revision-specific source evidence connected to direct and transitive agent outputs.</desc>
             <g id="graph-layer"></g>
           </svg>
-          <figcaption>Every visible edge comes from the generated contract.</figcaption>
+          <figcaption>Every visible edge comes from the generated contract. The initial decision is provisional, not an official result.</figcaption>
         </figure>
         <ol id="dependency-list" aria-label="Text evidence dependency trace"></ol>
         <div id="evidence-rail" aria-label="Visible source evidence"></div>
@@ -99,18 +139,18 @@
         <span>No settlement.</span><span>No custody.</span><span>No financial authority.</span>
       </aside>
       <section class="service-handoff" aria-labelledby="service-handoff-title">
-        <p class="eyebrow">Apply the invariant</p>
+        <p class="eyebrow">Failure reproduction sprint</p>
         <h2 id="service-handoff-title">Test a public agent-payment flow without a meeting.</h2>
         <p><strong>$1,500 fixed scope.</strong> Eight deterministic negative-path cases, one runnable Node regression harness, machine-readable findings, and prioritized remediation notes within a 48-hour target.</p>
         <nav class="handoff-actions" aria-label="Failure reproduction sprint request paths">
-          <a class="handoff-primary" href="https://terminallylazy.github.io/sentinel-recovery-support/#48-hour-agent-payment-failure-reproduction-sprint">Inspect the request-only sprint</a>
+          <a class="handoff-primary" href="https://terminallylazy.github.io/sentinel-recovery-support/#48-hour-agent-payment-failure-reproduction-sprint">Request a sprint ↗</a>
           <a href="https://terminallylazy.github.io/sentinel-recovery-support/service-request.json">Agent request contract</a>
         </nav>
         <p class="handoff-boundary">Asynchronous; no meeting, credentials, wallet connection, signing, or settlement action. A request moves no funds and authorizes no payment. Work and payment require a separately human-approved SOW and invoice.</p>
       </section>
       <section class="second-invariant" aria-labelledby="second-invariant-title">
-        <p class="eyebrow">A second outside-the-model invariant</p>
-        <h2 id="second-invariant-title">Constrain authority before action; preserve evidence validity after observation.</h2>
+        <p class="eyebrow">Sentinel Payment Boundary</p>
+        <h2 id="second-invariant-title">Check payment authority before an agent acts.</h2>
         <p>Sentinel Payment Boundary is a separate local, read-only preflight for declared payment metadata before delegated wallet authority is considered.</p>
         <a href="https://terminallylazy.github.io/sentinel-recovery-support/">Inspect the pre-action boundary</a>
       </section>
@@ -123,6 +163,7 @@
       </section>
     </main>
     <footer>
+      <p class="eyebrow">AGENT-NATIVE EVIDENCE INFRASTRUCTURE</p>
       <p>Synthetic evidence only. SHA-256 values are unkeyed reproducibility checks, not signatures, source authentication, or settlement proof.</p>
     </footer>
   </body>

@@ -1,7 +1,7 @@
 {
   ".nojekyll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
   ".well-known/matchflight-agent.json": "778bfa24d11455260eb5018ff1db07313f541b2416104ae127eae326a1d2297f",
-  "app.js": "c7ef3dcce4edee8742e885f3c8e3a8a253b5f90bd1730982c9bb124d095b9559",
+  "app.js": "2437e36a22fd1411f122f88d207ed04a041c85219b2226447a13608ae59c4a3d",
   "artifacts/correction-receipt.json": "baf51a83c8d1ec219d17c54d25b3c19836673c9332553164d6949ae6aafe672f",
   "artifacts/correction-report.json": "13f98a9bb5a3c6fd37dc378e932f46aa18784511c107cb2726052960c9cb4c97",
   "assets/landing/hero.webm": "af4d9c6685f773bd9c9bc722e66b62b8e84742c162f99fecf8d9d185f31f3be6",
@@ -18,7 +18,7 @@
   "fonts/LICENSE-B612.txt": "32927731ab48cd86ac01dd213d2db646c91665e8eb3e6a2de7e8b8c98ab415ed",
   "fonts/LICENSE-IBM-Plex-Mono.txt": "23b0a9d0c6d3f140a0b77e483c5cfa6bba574325ef5cb189ed9f2fec4884533f",
   "health": "31b73d2132f79a3e0e2517d015b184b4351cbae0cf8728c25603ec157945eb20",
-  "index.html": "7e87b75e5507363d011153bed3d206b97894bdce4da43af7410d6419af28ca7d",
+  "index.html": "330f5f0eb93968d829b61f4f08e1cef9198f6a27ece2eabf26ca4cfcce17c758",
   "llms.txt": "e15aa4e9dd8e6aca014c2cc77b47348afe74784b35488db2e12498978fb743d3",
-  "styles.css": "1576d49816686bab6d37ffda67474467b0c264ca5c4c464f85928acc54a5935c"
+  "styles.css": "5f95b020c4d8db43b1bb186f57ca525352ecfe5a5009264625f5cb89228de7d2"
 }

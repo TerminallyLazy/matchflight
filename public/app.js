@@ -32,6 +32,7 @@ const evidenceRail = requireElement("evidence-rail");
 const reasonCodes = requireElement("reason-codes");
 const announcement = requireElement("state-announcement");
 const rawFrame = requireElement("raw-frame");
+const receipt = requireElement("receipt-details");
 const checksum = requireElement("sequence-checksum");
 const progress = requireElement("scene-progress");
 const resolutionPathFrom = requireElement("resolution-path-from");
@@ -48,10 +49,6 @@ const controls = {
   next: document.getElementById("next-control"),
   replay: document.getElementById("replay-control"),
 };
-
-function setText(id, value) {
-  requireElement(id).textContent = String(value);
-}
 
 function createSvgElement(name, attributes = {}) {
   const element = document.createElementNS(SVG_NAMESPACE, name);
@@ -639,6 +636,33 @@ function currentFrame() {
   return state.sequence.frames.find((frame) => frame.sceneId === sceneId) ?? null;
 }
 
+const jsonTokens = /(?<string>"(?:[^"\\]|\\.)*")|(?<value>-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)/g;
+const shellTokens = /(?<program>^\S+)|(?<option>--[\w-]+)|(?<path>\S+\/\S+)/g;
+
+// Keep the source text intact and never interpret frame values as markup.
+function highlight(code, text, pattern) {
+  const fragment = document.createDocumentFragment();
+  let cursor = 0;
+  for (const match of text.matchAll(pattern)) {
+    const token = document.createElement("span");
+    const end = match.index + match[0].length;
+    const kind = match.groups.string && text[end] === ":"
+      ? "key"
+      : Object.keys(match.groups).find((name) => match.groups[name]);
+    token.className = `syntax-${kind}`;
+    token.textContent = match[0];
+    fragment.append(text.slice(cursor, match.index), token);
+    cursor = end;
+  }
+  fragment.append(text.slice(cursor));
+  code.replaceChildren(fragment);
+}
+
+// Avoid building hundreds of syntax spans during playback with Evidence closed.
+receipt.addEventListener("toggle", () => {
+  if (receipt.open) highlight(rawFrame, rawFrame.textContent, jsonTokens);
+});
+
 function renderScene() {
   const frame = currentFrame();
   if (frame === null || state.sequence === null) return;
@@ -656,7 +680,9 @@ function renderScene() {
   renderDependencyList(frame);
   renderEvidenceRail(frame);
   renderReasonCodes(frame);
-  rawFrame.textContent = JSON.stringify(frame, null, 2);
+  const json = JSON.stringify(frame, null, 2);
+  if (receipt.open) highlight(rawFrame, json, jsonTokens);
+  else rawFrame.textContent = json;
   checksum.textContent = `SHA-256 · ${state.sequence.integrity.checksum}`;
   const provisionalFrame = state.sequence.frames.find(
     (candidate) => candidate.sceneId === "AGENT_INFERRED",
@@ -846,19 +872,23 @@ function setupMotion() {
   }
 }
 
-let copyTimer;
-requireElement("copy-command").addEventListener("click", async () => {
-  const command = requireElement("replay-command");
-  try {
-    await navigator.clipboard.writeText(command.textContent);
-    setText("copy-label", "Copied");
-  } catch {
-    window.getSelection()?.selectAllChildren(command);
-    setText("copy-label", "Selected");
-  }
-  clearTimeout(copyTimer);
-  copyTimer = setTimeout(() => setText("copy-label", "Copy"), 2200);
-});
+for (const button of document.querySelectorAll(".code-toolbar button")) {
+  const code = requireElement(button.getAttribute("aria-controls"));
+  const label = button.querySelector("span");
+  if (code.matches(".language-bash")) highlight(code, code.textContent, shellTokens);
+  let timer;
+  button.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(code.textContent);
+      label.textContent = "Copied";
+    } catch {
+      window.getSelection()?.selectAllChildren(code);
+      label.textContent = "Selected";
+    }
+    clearTimeout(timer);
+    timer = setTimeout(() => { label.textContent = "Copy"; }, 2200);
+  });
+}
 
 requireElement("watch-replay").addEventListener("click", replay);
 phaseRail.querySelectorAll("button").forEach((button, index) => {

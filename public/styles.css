@@ -150,10 +150,6 @@ footer {
   width: 100%;
 }
 
-.shell-label svg {
-  color: var(--safety);
-}
-
 .site-nav {
   gap: clamp(20px, 2.8vw, 42px);
 }
@@ -299,8 +295,7 @@ h1 span {
   width: 44px;
 }
 
-#motion-toggle:hover,
-#copy-command:hover {
+#motion-toggle:hover {
   border-color: var(--safety);
   color: var(--safety);
 }
@@ -308,47 +303,6 @@ h1 span {
 #motion-toggle[aria-label="Pause animation"] .play-mark,
 #motion-toggle[aria-label="Play animation"] .pause-mark {
   display: none;
-}
-
-.shell-command {
-  align-items: center;
-  border-top: 1px solid var(--line);
-  display: grid;
-  gap: 18px;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  padding: 9px 12px 9px 20px;
-  position: relative;
-}
-
-.shell-label,
-#copy-command {
-  align-items: center;
-  display: flex;
-  gap: 9px;
-}
-
-.shell-label {
-  border-right: 1px solid #384049;
-  font-size: 0.86rem;
-  font-weight: 700;
-  padding-right: 18px;
-}
-
-.shell-command code {
-  color: #c8d2de;
-  font: clamp(0.71rem, 0.95vw, 0.85rem) var(--mono);
-  line-height: 1.65;
-  overflow-wrap: anywhere;
-}
-
-#copy-command {
-  border: 1px solid transparent;
-  border-radius: 6px;
-  color: var(--muted);
-  font-size: 0.82rem;
-  justify-content: center;
-  min-height: 44px;
-  min-width: 96px;
 }
 
 .flight-recorder {
@@ -714,13 +668,6 @@ h1 span {
   padding: clamp(32px, 4.5vw, 68px) 0;
 }
 
-#sequence-checksum {
-  padding: 0 18px 18px;
-  color: var(--muted);
-  font: 0.8rem var(--mono);
-  overflow-wrap: anywhere;
-}
-
 .receipt-inspector {
   gap: 0;
   padding-bottom: 0;
@@ -770,17 +717,121 @@ h1 span {
   content: "−";
 }
 
-.receipt-inspector pre {
-  border-top: 1px solid var(--line);
-  color: #c6d3e2;
-  font: 0.8rem var(--mono);
+.code-block {
+  background: #0d1116;
+  border: 1px solid #2e3741;
+  border-radius: 12px;
+  min-width: 0;
+  overflow: clip;
+}
+
+.receipt-inspector .code-block {
+  margin-bottom: 20px;
+}
+
+.code-toolbar {
+  align-items: center;
+  background: var(--graphite-800);
+  border-bottom: 1px solid var(--line);
+  color: #d2dce8;
+  display: flex;
+  font: 0.82rem var(--mono);
+  justify-content: space-between;
+  padding: 2px 6px 2px 18px;
+}
+
+.code-toolbar [aria-hidden] {
+  color: var(--safety);
+  margin-right: 4px;
+}
+
+.code-toolbar button {
+  align-items: center;
+  border-radius: 7px;
+  color: var(--muted);
+  display: flex;
+  font: 0.84rem "B612", sans-serif;
+  gap: 10px;
+  min-height: 44px;
+  outline-offset: -3px;
+  padding-inline: 14px;
+}
+
+.code-toolbar button::before {
+  border: 1.5px solid;
+  border-radius: 2px;
+  box-shadow: -3px -3px var(--graphite-800), -4px -4px currentColor;
+  content: "";
+  height: 9px;
+  margin-top: 3px;
+  width: 9px;
+}
+
+.code-toolbar button:hover {
+  color: var(--text);
+}
+
+.code-block pre {
+  color: #e0e7ef;
+  font: clamp(0.78rem, 1.1vw, 0.92rem)/1.8 var(--mono);
   margin: 0;
-  max-height: 500px;
-  max-width: 100%;
+  max-height: min(55vh, 500px);
+  outline-offset: -3px;
   overflow: auto;
   overflow-wrap: anywhere;
-  padding: 18px;
+  padding: clamp(14px, 2vw, 24px);
+  scrollbar-color: #485562 transparent;
   white-space: pre-wrap;
+}
+
+.code-block code {
+  font: inherit;
+}
+
+.code-block .syntax-program,
+.code-block .syntax-value {
+  color: #ff9b60;
+}
+
+.code-block .syntax-key,
+.code-block .syntax-option {
+  color: var(--evidence);
+}
+
+.code-block .syntax-string,
+.code-block .syntax-path {
+  color: #ace2cd;
+}
+
+/* Visual continuations only: copying the command always yields one line. */
+.syntax-option::before,
+.syntax-path::before {
+  color: var(--muted);
+  white-space: pre;
+}
+
+.syntax-option::before {
+  content: "\\\A  ";
+}
+
+@media (max-width: 410px) {
+  .shell-command pre {
+    font-size: 0.75rem;
+    padding-inline: 12px;
+  }
+
+  .syntax-path::before {
+    content: "\\\A   ";
+  }
+}
+
+#sequence-checksum {
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  display: block;
+  font: 0.76rem/1.6 var(--mono);
+  overflow-wrap: anywhere;
+  padding: 12px 18px;
 }
 
 .receipt-inspector nav {
@@ -881,11 +932,6 @@ h1 span {
 .failure-state h2,
 .failure-state a {
   color: var(--retraction);
-}
-
-.failure-state > code {
-  font-family: var(--mono);
-  overflow-wrap: anywhere;
 }
 
 footer {
@@ -989,28 +1035,6 @@ footer {
   #motion-toggle {
     bottom: 3%;
     right: 3%;
-  }
-
-  .shell-command {
-    gap: 6px 10px;
-    grid-template-columns: 1fr auto;
-    padding: 6px 14px 15px;
-  }
-
-  .shell-label {
-    border: 0;
-    padding-right: 0;
-  }
-
-  #copy-command {
-    justify-content: end;
-    padding-right: 6px;
-  }
-
-  .shell-command code {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    font-size: 0.75rem;
   }
 
   .flight-recorder {

@@ -127,8 +127,36 @@ test("opens with the first replay headline above the fold and technical text col
   await expect(page.locator(".receipt-inspector details[open]")).toHaveCount(0);
   await pause(page);
   await page.getByText("Run locally", { exact: true }).click();
-  await expect(page.locator(".shell-command code")).toBeVisible();
+  await expect(page.locator(".shell-command pre > code")).toBeVisible();
   await expect(page.locator("#copy-command")).toBeVisible();
+});
+
+test("code blocks preserve exact shell and frame text when copied on mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await openVerifiedRecorder(page);
+  await pause(page);
+  await page.getByText("Run locally", { exact: true }).click();
+  await page.locator("#receipt-details summary").click();
+  const command = "npm run matchflight -- replay --input fixtures/correction-goal.ndjson --output artifacts/correction-report.json";
+  const replay = page.locator("pre > code#replay-command");
+  await expect(replay.locator(".syntax-option")).toHaveCount(2);
+  expect(await replay.textContent()).toBe(command);
+  await page.locator("#copy-command").click();
+  await expect(page.locator("#copy-label")).toHaveText("Copied");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(command);
+
+  await page.locator("#next-control").click();
+  const json = page.locator("pre > code#raw-frame");
+  await expect(json.locator(".syntax-key").first()).toBeVisible();
+  await page.locator('[aria-controls="raw-frame"]').click();
+  await expect(page.locator('[aria-controls="raw-frame"]')).toHaveText("Copied");
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied).toBe(await json.textContent());
+  expect(JSON.parse(copied).sceneId).toBe("AGENT_INFERRED");
+  for (const panel of await page.locator(".receipt-inspector pre").all()) {
+    expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  }
 });
 
 test("manual playback follows sceneId order and exposes three retracted external outputs", async ({
@@ -417,7 +445,7 @@ test("checksum tamper fails closed without presenting an active phase", async ({
     "href",
     "./demo-sequence.json",
   );
-  await expect(failure.locator("code")).toHaveText("npm run generate:static-demo");
+  await expect(failure.locator("pre > code")).toHaveText("npm run generate:static-demo");
   await expect(failure).not.toContainText(/provisional (yes|result)|final (outcome|result)/i);
   expect(
     await failure.evaluate(

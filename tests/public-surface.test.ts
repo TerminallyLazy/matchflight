@@ -36,6 +36,7 @@ const expectedAllowlist = [
   "assets/landing/hero.webm",
   "assets/landing/hero.webp",
   "assets/landing/matchflight.svg",
+  "assets/landing/relays.webp",
   "contract.js",
   "demo-sequence.json",
   "demo-sequence.json.sha256",
@@ -60,6 +61,7 @@ const validIndex = [
   '<script src="./app.js" type="module"></script>',
   '<img src="./assets/landing/matchflight.svg" />',
   '<img src="./assets/landing/hero.webp" />',
+  '<img src="./assets/landing/relays.webp" />',
   '<video src="./assets/landing/hero.webm"></video>',
   "",
 ].join("\n");
@@ -547,6 +549,7 @@ describe.sequential("verifyPublicSurface", () => {
     ),
     validIndex.replace('<link rel="stylesheet" href="./styles.css" />\n', ""),
     validIndex.replace('<img src="./assets/landing/matchflight.svg" />\n', ""),
+    validIndex.replace('<img src="./assets/landing/relays.webp" />\n', ""),
     validIndex.replace(`<link rel="icon" href="${reviewedFavicon}" />\n`, ""),
   ])("rejects a missing reviewed automatic load", async (source) => {
     const root = await createValidPublicTree();

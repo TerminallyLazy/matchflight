@@ -102,9 +102,8 @@ async function waitForScene(page, sceneId) {
   await page
     .locator(`[data-scene-id="${sceneId}"][aria-current="step"]`)
     .waitFor({ state: "visible" });
-  const caption = page.locator("#story-caption");
-  await caption.waitFor({ state: "visible" });
-  await caption.scrollIntoViewIfNeeded();
+  await page.locator("#story-title").waitFor({ state: "visible" });
+  await page.locator("#flight-recorder").scrollIntoViewIfNeeded();
 }
 
 async function pauseAutoplay(page) {
@@ -126,11 +125,11 @@ async function performBeat(page, beat) {
     await page.locator(beat.target).click();
     await waitForScene(page, beat.expectedSceneId);
     if (beat.expectedSceneId === "SOURCE_CORRECTED") {
-      await page.locator("#reason-codes").waitFor({ state: "visible" });
+      await page.locator('[data-presentation-state="correction-focus"]').waitFor({ state: "visible" });
     }
     if (beat.expectedSceneId === "MATCHFLIGHT_RETRACTED") {
       await page
-        .locator('#evidence-rail [data-evidence-state="retracted"]')
+        .locator('#graph-layer [data-evidence-status="retracted"]')
         .first()
         .waitFor({ state: "visible" });
     }

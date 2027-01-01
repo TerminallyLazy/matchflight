@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" content="When reality changes, MatchFlight identifies every conclusion that must change with it. Explore a synthetic replay and inspect the evidence behind each decision." />
+    <meta name="description" content="When evidence changes, MatchFlight retracts every AI conclusion that relied on it." />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'" />
     <title>Sentinel MatchFlight — Portable state is not valid state.</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 944 944' role='img' aria-label='MatchFlight'%3E %3Cg transform='translate(-154 -150)'%3E %3Cpath fill='%23ff5016' fill-rule='evenodd' d='M156 555C186 329 382 157 627 157C854 157 1040 317 1081 531Q1127 624 1061 715C1017 926 837 1086 611 1086C493 1086 383 1043 300 962C472 994 647 894 764 776C891 650 997 623 1058 683C1024 569 873 540 722 628C659 667 595 687 496 692C370 699 258 693 159 683Q156 666 154 634C327 663 575 641 704 584C493 610 291 598 156 555Z M810 485a52 52 0 1 0 104 0a52 52 0 1 0 -104 0Z M177 763Q395 766 631 714C531 797 358 857 230 873Q196 827 177 763Z'/%3E %3C/g%3E %3C/svg%3E" />
@@ -30,9 +30,8 @@
     <main>
       <section class="hero" aria-labelledby="hero-title">
         <div class="hero-copy">
-          <p class="eyebrow product-role">Flight recorder for autonomous decisions</p>
           <h1 id="hero-title">Portable state<br /> is <span>not valid state.</span></h1>
-          <p class="hero-summary">MatchFlight traces AI decisions back to their evidence. Correct a source and it retracts every conclusion that depends on it.</p>
+          <p class="hero-summary">When evidence changes, MatchFlight retracts every AI conclusion that relied on it.</p>
           <div class="hero-actions">
             <a class="action primary" href="#flight-recorder" id="watch-replay">
               <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M3 1.5v13L14 8Z" /></svg>
@@ -51,111 +50,114 @@
             </svg>
           </button>
         </figure>
-        <div class="shell-command" role="group" aria-label="Repository-local replay command">
-          <span class="shell-label">
-            <svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <path d="m2 4 6 6-6 6m8-1h8" />
-            </svg>
-            Local replay
-          </span>
-          <code id="replay-command">npm run matchflight -- replay --input fixtures/correction-goal.ndjson --output artifacts/correction-report.json</code>
-          <button id="copy-command" type="button" title="Copy the replay command for a built repository checkout">
-            <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.35" fill="none" aria-hidden="true">
-              <rect x="5" y="5" width="9" height="9" rx="1.5" /><path d="M10 3V2H2v8h1" />
-            </svg>
-            <span id="copy-label" aria-live="polite">Copy</span>
-          </button>
-        </div>
       </section>
-      <section id="flight-recorder" class="flight-recorder" aria-labelledby="recorder-title" data-contract-state="loading">
-        <header>
-          <h2 id="recorder-title">Follow a correction</h2>
-          <p class="eyebrow">Synthetic TxLINE-shaped replay</p>
-          <p class="runtime"><span aria-hidden="true"></span><span id="runtime-mode">Validating deterministic contract</span></p>
-        </header>
-        <ol id="phase-rail" aria-label="Flight recorder scenes">
-          <li data-scene-id="AGENT_OBSERVED"><button type="button"><span>01</span>Agent observed</button></li>
-          <li data-scene-id="AGENT_INFERRED"><button type="button"><span>02</span>Agent inferred</button></li>
-          <li data-scene-id="SOURCE_CORRECTED"><button type="button"><span>03</span>Source corrected</button></li>
-          <li data-scene-id="MATCHFLIGHT_RETRACTED"><button type="button"><span>04</span>MatchFlight retracted</button></li>
-        </ol>
-        <article class="story-panel">
-          <p id="story-label">Validating scene</p>
-          <h3 id="story-title">Evidence sequence loading</h3>
-          <p id="story-caption">Playback begins only after the complete public contract verifies.</p>
-          <div id="resolution-path" class="resolution-path" role="group" aria-label="Contract-derived resolution status">
-            <span class="resolution-path__label">Immutable resolution path</span>
-            <p class="resolution-path__route">
-              <strong id="resolution-path-from">Validating contract</strong>
-              <span aria-hidden="true">→</span>
-              <strong id="resolution-path-to">Validating contract</strong>
-            </p>
-            <p class="resolution-path__current">
-              Current frame
-              <strong id="resolution-current" data-resolution-status="validating">Validating contract</strong>
-            </p>
+      <section id="flight-recorder" class="flight-recorder" aria-labelledby="story-title" data-contract-state="loading">
+        <header class="story-panel">
+          <h2 id="story-title">Loading replay…</h2>
+          <div class="recorder-controls" role="group" aria-label="Replay controls">
+            <button id="pause-control" type="button" aria-label="Pause" title="Pause" aria-pressed="false">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <path class="pause-mark" d="M3 2h3v12H3zM10 2h3v12h-3z" />
+                <path class="play-mark" d="M3 1.5v13L14 8Z" />
+              </svg>
+            </button>
+            <button id="previous-control" type="button" aria-label="Previous" title="Previous">
+              <svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><path d="M3 3h2v12H3zm12 0v12L6 9Z" /></svg>
+            </button>
+            <button id="next-control" type="button" aria-label="Next" title="Next">
+              <svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><path d="M13 3h2v12h-2zM3 3v12l9-6Z" /></svg>
+            </button>
+            <button id="replay-control" type="button" aria-label="Replay" title="Replay">
+              <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v5h5M3 8a7 7 0 1 1 .3 5" /></svg>
+            </button>
+            <progress id="scene-progress" max="4" value="1" class="visually-hidden" aria-label="Scene 1 of 4">Scene 1 of 4</progress>
           </div>
-        </article>
+        </header>
         <figure class="dependency-trace">
-          <svg id="dependency-graph" role="img" aria-labelledby="graph-title graph-description" viewBox="0 0 960 420">
+          <img id="relay-atlas" src="./assets/landing/relays.webp" width="2048" height="896" alt="" hidden />
+          <canvas id="signal-field" aria-hidden="true"></canvas>
+          <svg id="dependency-graph" role="img" aria-labelledby="graph-title graph-description">
             <title id="graph-title">Agent evidence dependency trace</title>
             <desc id="graph-description">Revision-specific source evidence connected to direct and transitive agent outputs.</desc>
             <g id="graph-layer"></g>
           </svg>
-          <figcaption>Every visible edge comes from the generated contract. The initial decision is provisional, not an official result.</figcaption>
         </figure>
-        <ol id="dependency-list" aria-label="Text evidence dependency trace"></ol>
-        <div id="evidence-rail" aria-label="Visible source evidence"></div>
-        <ul id="reason-codes" aria-label="Evidence reason codes"></ul>
+        <ol id="phase-rail" aria-label="Replay scenes">
+          <li data-scene-id="AGENT_OBSERVED"><button type="button"><span>01</span>Observe</button></li>
+          <li data-scene-id="AGENT_INFERRED"><button type="button"><span>02</span>Infer</button></li>
+          <li data-scene-id="SOURCE_CORRECTED"><button type="button"><span>03</span>Correct</button></li>
+          <li data-scene-id="MATCHFLIGHT_RETRACTED"><button type="button"><span>04</span>Retract</button></li>
+        </ol>
         <p id="state-announcement" class="visually-hidden" aria-live="polite" aria-atomic="true"></p>
-        <div class="recorder-controls" aria-label="Flight recorder controls">
-          <button id="pause-control" type="button" aria-pressed="false">Pause</button>
-          <button id="previous-control" type="button">Previous</button>
-          <button id="next-control" type="button">Next</button>
-          <button id="replay-control" type="button">Replay</button>
-          <progress id="scene-progress" max="4" value="1">Scene 1 of 4</progress>
-        </div>
       </section>
       <section class="receipt-inspector" aria-labelledby="receipt-title">
-        <p class="eyebrow">Machine evidence</p>
-        <h2 id="receipt-title">Receipt inspector</h2>
-        <p id="sequence-checksum">Unkeyed reproducibility checksum · validating</p>
-        <details id="receipt-details">
-          <summary>Inspect selected immutable frame</summary>
-          <pre id="raw-frame"><code>Frame available after contract validation.</code></pre>
+        <header>
+          <h2 id="receipt-title">Evidence</h2>
+          <p>Synthetic replay. The goal is provisional, not an official result.</p>
+        </header>
+        <details id="trace-details">
+          <summary>Dependencies</summary>
+          <div id="resolution-path" role="group" aria-label="Contract-derived resolution status">
+            <strong id="resolution-path-from"></strong>
+            <span aria-hidden="true">→</span>
+            <strong id="resolution-path-to"></strong>
+          </div>
+          <div id="evidence-rail" aria-label="Source evidence"></div>
+          <ul id="reason-codes" aria-label="Correction reasons"></ul>
+          <ol id="dependency-list" aria-label="Text evidence dependency trace"></ol>
         </details>
-        <nav aria-label="Raw public artifacts">
-          <a href="./demo-sequence.json">Static replay contract</a>
-          <a href="./fixtures/correction-goal.ndjson">Synthetic fixture</a>
-          <a href="./artifacts/correction-report.json">Derived report</a>
-          <a href="./artifacts/correction-receipt.json">Correction receipt</a>
-          <a href="./llms.txt">llms.txt</a>
-          <a href="./.well-known/matchflight-agent.json">Agent contract</a>
-        </nav>
+        <details id="receipt-details">
+          <summary>Frame JSON</summary>
+          <p id="sequence-checksum"></p>
+          <pre id="raw-frame"></pre>
+        </details>
+        <details>
+          <summary>Run locally</summary>
+          <div class="shell-command" role="group" aria-label="Repository-local replay command">
+            <span class="shell-label">
+              <svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="m2 4 6 6-6 6m8-1h8" />
+              </svg>
+            </span>
+            <code id="replay-command">npm run matchflight -- replay --input fixtures/correction-goal.ndjson --output artifacts/correction-report.json</code>
+            <button id="copy-command" type="button" title="Copy the replay command for a built repository checkout">
+              <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.35" fill="none" aria-hidden="true">
+                <rect x="5" y="5" width="9" height="9" rx="1.5" /><path d="M10 3V2H2v8h1" />
+              </svg>
+              <span id="copy-label" aria-live="polite">Copy</span>
+            </button>
+          </div>
+        </details>
+        <details>
+          <summary>Files</summary>
+          <nav aria-label="Raw public artifacts">
+            <a href="./demo-sequence.json">Synthetic TxLINE-shaped replay</a>
+            <a href="./fixtures/correction-goal.ndjson">Fixture</a>
+            <a href="./artifacts/correction-report.json">Report</a>
+            <a href="./artifacts/correction-receipt.json">Receipt</a>
+            <a href="./llms.txt">llms.txt</a>
+            <a href="./.well-known/matchflight-agent.json">Agent contract</a>
+          </nav>
+        </details>
       </section>
       <aside class="authority-strip" aria-label="Authority boundary">
         <strong>Evidence and data use only.</strong>
-        <span>No wagering.</span><span>No trading.</span><span>No signing.</span>
-        <span>No settlement.</span><span>No custody.</span><span>No financial authority.</span>
+        <span>No wagering, trading, signing, settlement, custody or financial authority.</span>
       </aside>
       <section class="service-handoff" aria-labelledby="service-handoff-title">
-        <p class="eyebrow">Failure reproduction sprint</p>
-        <h2 id="service-handoff-title">Test a public agent-payment flow without a meeting.</h2>
-        <p><strong>$1,500 fixed scope.</strong> Eight deterministic negative-path cases, one runnable Node regression harness, machine-readable findings, and prioritized remediation notes within a 48-hour target.</p>
+        <h2 id="service-handoff-title">Test an agent payment flow.</h2>
+        <p><strong>$1,500 fixed scope.</strong> Eight failure cases, a Node test harness, machine-readable findings and prioritized fixes. Target: 48 hours.</p>
         <nav class="handoff-actions" aria-label="Failure reproduction sprint request paths">
           <a class="handoff-primary" href="https://terminallylazy.github.io/sentinel-recovery-support/#48-hour-agent-payment-failure-reproduction-sprint">Request a sprint ↗</a>
           <a href="https://terminallylazy.github.io/sentinel-recovery-support/service-request.json">Agent request contract</a>
         </nav>
-        <p class="handoff-boundary">Asynchronous; no meeting, credentials, wallet connection, signing, or settlement action. A request moves no funds and authorizes no payment. Work and payment require a separately human-approved SOW and invoice.</p>
+        <p class="handoff-boundary">No meeting, credentials, wallet connection, signing, or settlement action. A request moves no funds and authorizes no payment. Work and payment require a separately human-approved SOW and invoice.</p>
       </section>
       <section class="second-invariant" aria-labelledby="second-invariant-title">
-        <p class="eyebrow">Sentinel Payment Boundary</p>
-        <h2 id="second-invariant-title">Check payment authority before an agent acts.</h2>
-        <p>Sentinel Payment Boundary is a separate local, read-only preflight for declared payment metadata before delegated wallet authority is considered.</p>
-        <a href="https://terminallylazy.github.io/sentinel-recovery-support/">Inspect the pre-action boundary</a>
+        <h2 id="second-invariant-title"><a href="https://terminallylazy.github.io/sentinel-recovery-support/">Sentinel Payment Boundary ↗</a></h2>
+        <p>A separate, local, read-only check of payment metadata before granting wallet access.</p>
       </section>
       <section id="evidence-failure" class="failure-state" aria-labelledby="failure-title" hidden>
-        <p class="eyebrow">Fail closed</p>
         <h2 id="failure-title">Evidence sequence unavailable</h2>
         <p id="failure-category">The public contract did not validate.</p>
         <a href="./demo-sequence.json">Inspect the raw contract</a>
@@ -163,8 +165,7 @@
       </section>
     </main>
     <footer>
-      <p class="eyebrow">AGENT-NATIVE EVIDENCE INFRASTRUCTURE</p>
-      <p>Synthetic evidence only. SHA-256 values are unkeyed reproducibility checks, not signatures, source authentication, or settlement proof.</p>
+      <p>SHA-256 checksums verify reproducibility, not signatures, source authenticity or settlement proof.</p>
     </footer>
   </body>
 </html>

@@ -128,11 +128,10 @@ describe("MatchFlight semantic flight recorder", () => {
       '<footer>',
     ]);
 
-    expect(indexHtml).toContain("AGENT-NATIVE EVIDENCE INFRASTRUCTURE");
-    expect(indexHtml).toContain("Flight recorder for autonomous decisions");
+    expect(indexHtml).not.toMatch(/eyebrow|runtime-mode|product-role|Verified synthetic replay/);
     expect(indexHtml).toContain("Portable state is not valid state.");
     expect(indexHtml).toContain(
-      "When reality changes, MatchFlight identifies every conclusion that must change with it.",
+      "When evidence changes, MatchFlight retracts every AI conclusion that relied on it.",
     );
     expect(indexHtml).toContain('aria-label="Sentinel MatchFlight home"');
   });
@@ -145,19 +144,20 @@ describe("MatchFlight semantic flight recorder", () => {
       "MATCHFLIGHT_RETRACTED",
     ]);
     expectInOrder(indexHtml, [
-      'id="story-label"',
       'id="story-title"',
-      'id="story-caption"',
-      'id="dependency-graph"',
-      'id="dependency-list"',
-      'id="evidence-rail"',
-      'id="reason-codes"',
-      'id="state-announcement"',
       'id="pause-control"',
       'id="previous-control"',
       'id="next-control"',
       'id="replay-control"',
       'id="scene-progress"',
+      'id="signal-field"',
+      'id="dependency-graph"',
+      'id="phase-rail"',
+      'id="state-announcement"',
+      'id="trace-details"',
+      'id="evidence-rail"',
+      'id="reason-codes"',
+      'id="dependency-list"',
     ]);
     expect(indexHtml).toContain(
       '<svg id="dependency-graph" role="img" aria-labelledby="graph-title graph-description"',
@@ -170,11 +170,11 @@ describe("MatchFlight semantic flight recorder", () => {
       '<ol id="dependency-list" aria-label="Text evidence dependency trace"></ol>',
     );
     expect(indexHtml).toContain('aria-live="polite"');
-    expect(indexHtml).toMatch(/<button id="pause-control"[^>]*>Pause<\/button>/);
-    expect(indexHtml).toMatch(/<button id="previous-control"[^>]*>Previous<\/button>/);
-    expect(indexHtml).toMatch(/<button id="next-control"[^>]*>Next<\/button>/);
-    expect(indexHtml).toMatch(/<button id="replay-control"[^>]*>Replay<\/button>/);
-    expect(indexHtml).toMatch(/<progress id="scene-progress" max="4" value="1">/);
+    expect(indexHtml).toMatch(/<button id="pause-control"[^>]*aria-label="Pause"/);
+    expect(indexHtml).toMatch(/<button id="previous-control"[^>]*aria-label="Previous"/);
+    expect(indexHtml).toMatch(/<button id="next-control"[^>]*aria-label="Next"/);
+    expect(indexHtml).toMatch(/<button id="replay-control"[^>]*aria-label="Replay"/);
+    expect(indexHtml).toMatch(/<progress id="scene-progress" max="4" value="1"[^>]*>/);
   });
 
   it("publishes the truthful local command and raw public artifacts", () => {
@@ -202,13 +202,8 @@ describe("MatchFlight semantic flight recorder", () => {
       "Synthetic TxLINE-shaped replay",
       "provisional",
       "Evidence and data use only.",
-      "No wagering.",
-      "No trading.",
-      "No signing.",
-      "No settlement.",
-      "No custody.",
-      "No financial authority.",
-      "Unkeyed reproducibility checksum",
+      "No wagering, trading, signing, settlement, custody or financial authority.",
+      "SHA-256 checksums verify reproducibility, not signatures, source authenticity or settlement proof.",
     ]) {
       expect(indexHtml).toContain(claim);
     }
@@ -242,7 +237,7 @@ describe("MatchFlight semantic flight recorder", () => {
   it("keeps Payment Boundary subordinate, local, read-only, and free-only", () => {
     const secondInvariant = sectionWithClass("second-invariant");
     expect(secondInvariant).toContain(
-      "Sentinel Payment Boundary is a separate local, read-only preflight for declared payment metadata before delegated wallet authority is considered.",
+      "A separate, local, read-only check of payment metadata before granting wallet access.",
     );
     expect(secondInvariant).toContain(
       'href="https://terminallylazy.github.io/sentinel-recovery-support/"',
@@ -254,9 +249,9 @@ describe("MatchFlight semantic flight recorder", () => {
   it("publishes one request-only asynchronous service handoff", () => {
     const handoff = sectionWithClass("service-handoff");
     expect(handoff).toContain("$1,500 fixed scope.");
-    expect(handoff).toContain("Eight deterministic negative-path cases");
-    expect(handoff).toContain("within a 48-hour target");
-    expect(handoff).toContain("no meeting, credentials, wallet connection, signing, or settlement action");
+    expect(handoff).toContain("Eight failure cases, a Node test harness");
+    expect(handoff).toContain("Target: 48 hours.");
+    expect(handoff).toContain("No meeting, credentials, wallet connection, signing, or settlement action");
     expect(handoff).toContain("A request moves no funds and authorizes no payment.");
     expect(handoff).toContain("separately human-approved SOW and invoice");
     expect(handoff).toContain(

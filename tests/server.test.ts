@@ -88,7 +88,7 @@ describe("MatchFlight HTTP surface", () => {
     expect(html).toContain("Portable state is not valid state.");
     expect(html).toContain('id="flight-recorder"');
     expect(html).toContain("Synthetic TxLINE-shaped replay");
-    expect(html).toContain("No wagering.");
+    expect(html).toContain("No wagering, trading, signing, settlement, custody or financial authority.");
     expect(app).toContain('from "./contract.js"');
     expect(app).toContain("validateDemoSequence");
     expect(app).toContain("DemoContractError");
@@ -159,7 +159,7 @@ describe("MatchFlight HTTP surface", () => {
     expect(app).toContain('controls.previous.addEventListener("click"');
     expect(app).toContain('controls.next.addEventListener("click"');
     expect(app).toContain('controls.replay.addEventListener("click"');
-    expect(app).toContain("clearTimeout(state.timer)");
+    expect(app).toContain("cancelAnimationFrame(animationFrame)");
   });
 
   it("registers an external output against observed source evidence", async () => {

@@ -2,10 +2,10 @@ import { expect, test, type Page } from "@playwright/test";
 import { request as httpRequest } from "node:http";
 
 const SCENES = [
-  "Agent observed",
-  "Agent inferred",
-  "Source corrected",
-  "MatchFlight retracted",
+  "The feed reports a goal at 64′.",
+  "3 agents act on the report.",
+  "The feed corrects the report.",
+  "MatchFlight retracts all 3 outputs.",
 ] as const;
 
 const RETRACTED_EXTERNAL_IDS = [
@@ -25,7 +25,7 @@ async function openVerifiedRecorder(page: Page) {
     "data-contract-state",
     "verified",
   );
-  await expect(page.locator("#story-label")).toHaveText(SCENES[0]);
+  await expect(page.locator("#story-title")).toHaveText(SCENES[0]);
 }
 
 async function pause(page: Page) {
@@ -65,6 +65,7 @@ test("serves public GET and HEAD assets below the configured mount", async ({ re
     ["./app.js", "text/javascript"],
     ["./styles.css", "text/css"],
     ["./assets/landing/matchflight.svg", "image/svg+xml"],
+    ["./assets/landing/relays.webp", "image/webp"],
     ["./assets/landing/hero.webp", "image/webp"],
     ["./assets/landing/hero.webm", "video/webm"],
     ["./demo-sequence.json", "application/json"],
@@ -101,7 +102,7 @@ test("serves public GET and HEAD assets below the configured mount", async ({ re
   }
 });
 
-test("opens with the hero command and first recorder scene above the fold", async ({
+test("opens with the first replay headline above the fold and technical text collapsed", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -109,8 +110,7 @@ test("opens with the hero command and first recorder scene above the fold", asyn
 
   const visibleAboveFold = [
     page.getByRole("heading", { level: 1, name: "Portable state is not valid state." }),
-    page.getByText("Flight recorder for autonomous decisions", { exact: true }),
-    page.locator(".shell-command code"),
+    page.locator("#watch-replay"),
     page.locator("#story-title"),
   ];
   for (const locator of visibleAboveFold) {
@@ -122,7 +122,13 @@ test("opens with the hero command and first recorder scene above the fold", asyn
       }),
     ).toBe(true);
   }
+  await expect(page.locator(".eyebrow, .runtime, #runtime-mode, #story-label")).toHaveCount(0);
+  await expect(page.getByText(/Verified synthetic replay/i)).toHaveCount(0);
+  await expect(page.locator(".receipt-inspector details[open]")).toHaveCount(0);
   await pause(page);
+  await page.getByText("Run locally", { exact: true }).click();
+  await expect(page.locator(".shell-command code")).toBeVisible();
+  await expect(page.locator("#copy-command")).toBeVisible();
 });
 
 test("manual playback follows sceneId order and exposes three retracted external outputs", async ({
@@ -131,14 +137,16 @@ test("manual playback follows sceneId order and exposes three retracted external
   await openVerifiedRecorder(page);
   await pause(page);
 
-  const observed: string[] = [(await page.locator("#story-label").textContent()) ?? ""];
+  const observed: string[] = [(await page.locator("#story-title").textContent()) ?? ""];
   for (let index = 1; index < SCENES.length; index += 1) {
     await page.locator("#next-control").click();
-    await expect(page.locator("#story-label")).toHaveText(SCENES[index]);
-    observed.push((await page.locator("#story-label").textContent()) ?? "");
+    await expect(page.locator("#story-title")).toHaveText(SCENES[index]);
+    observed.push((await page.locator("#story-title").textContent()) ?? "");
   }
   expect(observed).toEqual([...SCENES]);
 
+  await page.locator("#trace-details summary").click();
+  await expect(page.locator("#reason-codes")).toHaveText("AMEND_TARGET_FOUND");
   const retracted = page.locator(
     '#evidence-rail [data-evidence-state="retracted"]',
   );
@@ -149,31 +157,29 @@ test("manual playback follows sceneId order and exposes three retracted external
   expect(visibleIds).toEqual([...RETRACTED_EXTERNAL_IDS]);
 });
 
-test("keeps the contract-derived resolution path visible across immutable scenes", async ({
+test("keeps the complete resolution path and marks the current step in Dependencies", async ({
   page,
 }) => {
   await openVerifiedRecorder(page);
   await pause(page);
 
+  await page.locator("#trace-details summary").click();
   const resolutionPath = page.locator("#resolution-path");
+  const current = resolutionPath.locator('[aria-current="step"]');
   await expect(resolutionPath).toBeVisible();
   await expect(page.locator("#resolution-path-from")).toHaveText("PROVISIONAL_YES");
   await expect(page.locator("#resolution-path-to")).toHaveText(
     "WITHDRAWN_AFTER_CORRECTION",
   );
-  await expect(page.locator("#resolution-current")).toHaveText("PROVISIONAL_YES");
-  await expect(page.locator("#resolution-current")).toHaveAttribute(
-    "data-resolution-status",
-    "PROVISIONAL_YES",
-  );
-
+  await expect(current).toHaveText("PROVISIONAL_YES");
   await page.locator("#next-control").click();
-  await expect(page.locator("#resolution-current")).toHaveText("PROVISIONAL_YES");
+  await expect(current).toHaveText("PROVISIONAL_YES");
   await page.locator("#next-control").click();
-  await expect(page.locator("#resolution-current")).toHaveText(
+  await expect(current).toHaveText(
     "WITHDRAWN_AFTER_CORRECTION",
   );
 
+  await page.locator("#receipt-details summary").click();
   const correctedFrame = JSON.parse(
     (await page.locator("#raw-frame").textContent()) ?? "",
   );
@@ -209,63 +215,53 @@ test("stages the scene-four retraction wave in direct-to-transitive order", asyn
     "#dependency-graph .graph-node[data-evidence-status='retracted']",
   );
   await expect(correctedBranches).toHaveCount(3);
-  await expect(correctedBranches.locator(".graph-node__type")).toHaveText([
-    "RETRACTED OUTPUT",
-    "RETRACTED OUTPUT",
-    "RETRACTED OUTPUT",
+  await expect(correctedBranches.locator(".graph-node__label")).toHaveText([
+    "Goal alert", "Market note", "Summary",
   ]);
-
   await page.locator("#next-control").click();
   await expect(page.locator("#flight-recorder")).toHaveAttribute(
-    "data-presentation-state",
-    "retraction-wave",
+    "data-presentation-state", "retraction-wave",
   );
-  const waveTargets = page.locator("#dependency-graph .graph-node.graph-wave-target");
+  const waveTargets = page.locator("#dependency-graph [data-retraction-kind]");
   await expect(waveTargets).toHaveCount(3);
-  const wave = await waveTargets.evaluateAll((nodes) =>
-    nodes.map((node) => {
-      const style = getComputedStyle(node);
-      return {
-        id: node.getAttribute("data-node-id"),
-        status: node.getAttribute("data-evidence-status"),
-        kind: node.getAttribute("data-retraction-kind"),
-        order: Number(node.getAttribute("data-retraction-order")),
-        animationName: style.animationName,
-        animationDelay: Number.parseFloat(style.animationDelay) * 1_000,
-        label: node.querySelector(".graph-node__type")?.textContent,
-      };
-    }),
+  const wave = await waveTargets.evaluateAll((nodes) => nodes.map((node) => ({
+    id: node.getAttribute("data-node-id"),
+    status: node.getAttribute("data-evidence-status"),
+    kind: node.getAttribute("data-retraction-kind"),
+    order: Number(node.getAttribute("data-retraction-order")),
+  })));
+  expect(wave).toEqual(RETRACTED_EXTERNAL_IDS.map((id, order) => ({
+    id, order, status: "retracted", kind: order === 2 ? "transitive" : "direct",
+  })));
+  await expect(page.locator("#graph-layer .graph-edge")).toHaveCount(4);
+  await page.locator("#trace-details summary").click();
+  const { lineage } = JSON.parse(await page.locator("#raw-frame").textContent() ?? "");
+  await expect(page.locator("#dependency-list li")).toHaveCount(
+    lineage.sourceEdges.length + lineage.parentEdges.length,
   );
-  expect(wave).toEqual([
-    expect.objectContaining({
-      id: "agent-a.goal-alert",
-      status: "retracted",
-      kind: "direct",
-      order: 0,
-      animationName: "retraction-wave-in",
-      label: "RETRACTED OUTPUT",
-    }),
-    expect.objectContaining({
-      id: "agent-b.market-note",
-      status: "retracted",
-      kind: "direct",
-      order: 1,
-      animationName: "retraction-wave-in",
-      label: "RETRACTED OUTPUT",
-    }),
-    expect.objectContaining({
-      id: "agent-c.rollup",
-      status: "retracted",
-      kind: "transitive",
-      order: 2,
-      animationName: "retraction-wave-in",
-      label: "RETRACTED OUTPUT",
-    }),
-  ]);
-  expect(wave.map((target) => target.animationDelay)).toEqual(
-    [...wave.map((target) => target.animationDelay)].sort((left, right) => left - right),
-  );
-  expect(new Set(wave.map((target) => target.animationDelay)).size).toBe(3);
+});
+
+test("the painted wave reaches both branches before the summary and stops on the last scene", async ({ page }) => {
+  const start = new Date("2026-07-11T10:00:00Z");
+  await page.clock.install({ time: start });
+  await page.clock.pauseAt(new Date(start.getTime() + 1000));
+  await openVerifiedRecorder(page);
+  await page.locator("#flight-recorder").evaluate((el) => el.scrollIntoView({ behavior: "instant" }));
+  await expect(page.locator("#graph-layer")).toHaveClass(/has-optics/);
+  await page.locator("#phase-rail button").last().click();
+  const strikes = page.locator(".graph-node__strike");
+  const drawn = () => strikes.evaluateAll((lines) => lines.map((line) => line.getBoundingClientRect().width > 2));
+  await page.clock.runFor(100);
+  expect(await drawn()).toEqual([false, false, false]);
+  await page.clock.fastForward(1200);
+  expect(await drawn()).toEqual([true, false, false]);
+  await page.clock.fastForward(520);
+  expect(await drawn()).toEqual([true, true, false]);
+  await page.clock.fastForward(1020);
+  expect(await drawn()).toEqual([true, true, true]);
+  await page.clock.fastForward(2000);
+  await expect(page.locator("#pause-control")).toHaveAttribute("aria-label", "Play");
+  await expect(page.locator("#story-title")).toHaveText(SCENES[3]);
 });
 
 test("Previous, Replay, and Pause provide deterministic manual control", async ({ page }) => {
@@ -273,15 +269,15 @@ test("Previous, Replay, and Pause provide deterministic manual control", async (
   await pause(page);
 
   await page.locator("#next-control").click();
-  await expect(page.locator("#story-label")).toHaveText(SCENES[1]);
+  await expect(page.locator("#story-title")).toHaveText(SCENES[1]);
   await page.locator("#previous-control").click();
-  await expect(page.locator("#story-label")).toHaveText(SCENES[0]);
+  await expect(page.locator("#story-title")).toHaveText(SCENES[0]);
 
   await page.locator("#next-control").click();
   await page.locator("#next-control").click();
-  await expect(page.locator("#story-label")).toHaveText(SCENES[2]);
+  await expect(page.locator("#story-title")).toHaveText(SCENES[2]);
   await page.locator("#replay-control").click();
-  await expect(page.locator("#story-label")).toHaveText(SCENES[0]);
+  await expect(page.locator("#story-title")).toHaveText(SCENES[0]);
   await pause(page);
 
   const frozenTitle = await page.locator("#story-title").innerText();
@@ -296,9 +292,9 @@ test("recorder arrow keys preserve ordinary Tab and Enter button behavior", asyn
   const pauseControl = page.locator("#pause-control");
   await pauseControl.focus();
   await page.keyboard.press("ArrowRight");
-  await expect(page.locator("#story-label")).toHaveText(SCENES[1]);
+  await expect(page.locator("#story-title")).toHaveText(SCENES[1]);
   await page.keyboard.press("ArrowLeft");
-  await expect(page.locator("#story-label")).toHaveText(SCENES[0]);
+  await expect(page.locator("#story-title")).toHaveText(SCENES[0]);
 
   await pauseControl.focus();
   await page.keyboard.press("Tab");
@@ -306,7 +302,7 @@ test("recorder arrow keys preserve ordinary Tab and Enter button behavior", asyn
   await page.keyboard.press("Tab");
   await expect(page.locator("#next-control")).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.locator("#story-label")).toHaveText(SCENES[1]);
+  await expect(page.locator("#story-title")).toHaveText(SCENES[1]);
 });
 
 test("390 by 844 preserves horizontal bounds and readable causal order", async ({
@@ -325,6 +321,7 @@ test("390 by 844 preserves horizontal bounds and readable causal order", async (
     ),
   ).toBe(true);
 
+  await page.locator("#trace-details summary").click();
   const causalItems = page.locator("#dependency-list li");
   expect(await causalItems.count()).toBeGreaterThan(2);
   for (const item of await causalItems.all()) {
@@ -377,48 +374,23 @@ test.describe("reduced motion", () => {
     ];
     for (let index = 1; index < SCENES.length; index += 1) {
       await page.locator("#next-control").click();
-      await expect(page.locator("#story-label")).toHaveText(SCENES[index]);
+      await expect(page.locator("#story-title")).toHaveText(SCENES[index]);
       announcements.push(
         await page.locator("#state-announcement").innerText(),
       );
     }
     expect(new Set(announcements).size).toBe(4);
 
-    const waveTargets = page.locator(
-      "#dependency-graph .graph-node.graph-wave-target[data-evidence-status='retracted']",
-    );
-    await expect(waveTargets).toHaveCount(3);
-    const motionlessRetractions = await waveTargets.evaluateAll((nodes) =>
-      nodes.map((node) => {
-        const style = getComputedStyle(node);
-        return {
-          animationName: style.animationName,
-          opacity: style.opacity,
-          transform: style.transform,
-          label: node.querySelector(".graph-node__type")?.textContent,
-        };
-      }),
-    );
-    expect(motionlessRetractions).toEqual([
-      {
-        animationName: "none",
-        opacity: "1",
-        transform: "none",
-        label: "RETRACTED OUTPUT",
-      },
-      {
-        animationName: "none",
-        opacity: "1",
-        transform: "none",
-        label: "RETRACTED OUTPUT",
-      },
-      {
-        animationName: "none",
-        opacity: "1",
-        transform: "none",
-        label: "RETRACTED OUTPUT",
-      },
-    ]);
+    const targets = page.locator("[data-retraction-kind] .graph-node__strike");
+    await expect(targets).toHaveCount(3);
+    expect(await targets.evaluateAll((lines) =>
+      lines.every((line) => line.getBoundingClientRect().width > 40),
+    )).toBe(true);
+    const canvas = page.locator("#signal-field");
+    const still = await canvas.evaluate((el: HTMLCanvasElement) => el.toDataURL());
+    await page.waitForTimeout(200);
+    expect(await canvas.evaluate((el: HTMLCanvasElement) => el.toDataURL()) === still).toBe(true);
+    await expect(page.locator("#hero-motion")).toBeHidden();
   });
 });
 
@@ -435,12 +407,7 @@ test("checksum tamper fails closed without presenting an active phase", async ({
   await expect(failure).toBeVisible();
   await expect(failure).toContainText("Evidence sequence unavailable");
   await expect(page.locator("#failure-category")).toHaveText("CHECKSUM_MISMATCH");
-  await expect(page.locator(".runtime")).toHaveAttribute("data-status", "failure");
-  expect(
-    await page.locator(".runtime > span:first-child").evaluate(
-      (element) => getComputedStyle(element).backgroundColor,
-    ),
-  ).toBe("rgb(255, 77, 87)");
+  await expect(page.locator(".runtime, #runtime-mode")).toHaveCount(0);
   await expect(page.locator("#flight-recorder")).toBeHidden();
   await expect(page.locator(".receipt-inspector")).toBeHidden();
   await expect(page.locator(".service-handoff")).toBeHidden();
@@ -515,6 +482,7 @@ test("the complete interactive journey uses only the exact same-origin request a
     "/matchflight/assets/landing/hero.webm",
     "/matchflight/assets/landing/hero.webp",
     "/matchflight/assets/landing/matchflight.svg",
+    "/matchflight/assets/landing/relays.webp",
     "/matchflight/contract.js",
     "/matchflight/demo-sequence.json",
     "/matchflight/fonts/B612-Bold.woff2",
@@ -535,12 +503,13 @@ test("accessibility tree names the graph, controls, and parallel causal list", a
   await pause(page);
 
   await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
-  for (const name of ["Pause", "Previous", "Next", "Replay"]) {
+  for (const name of ["Play", "Previous", "Next", "Replay"]) {
     await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
   }
   await expect(
     page.getByRole("img", { name: "Agent evidence dependency trace" }),
   ).toBeVisible();
+  await page.locator("#trace-details summary").click();
   await expect(
     page.getByRole("list", { name: "Text evidence dependency trace" }),
   ).toBeVisible();
@@ -566,23 +535,18 @@ test("computed text contrast passes WCAG AA across normal and failure states", a
   await openVerifiedRecorder(page);
   await pause(page);
 
+  await page.locator("#trace-details summary").click();
+  await page.getByText("Run locally", { exact: true }).click();
   const normalSelectors = [
-    ".hero .eyebrow",
-    ".product-role",
     "#hero-title",
-    ".hero > p",
+    ".hero-summary",
     ".shell-command span",
     ".shell-command code",
-    "#flight-recorder > header .eyebrow",
-    "#recorder-title",
     "#phase-rail li",
-    "#story-label",
     "#story-title",
-    "#story-caption",
-    ".resolution-path__label",
-    ".resolution-path__route strong",
-    ".resolution-path__current",
-    "#resolution-current",
+    ".receipt-inspector summary",
+    ".receipt-inspector header p",
+    "#resolution-path strong",
     "#evidence-rail > *",
     ".recorder-controls button",
     ".authority-strip strong",
@@ -659,7 +623,7 @@ test("computed text contrast passes WCAG AA across normal and failure states", a
     const container = document.querySelector("#evidence-failure");
     if (!(container instanceof HTMLElement)) return [{ element: "missing", ratio: 0 }];
     const background = channels(getComputedStyle(container).backgroundColor);
-    return [...container.querySelectorAll(".eyebrow, h2, p, a, code")].flatMap(
+    return [...container.querySelectorAll("h2, p, a, code")].flatMap(
       (element) => {
         const foreground = channels(getComputedStyle(element).color);
         const lighter = Math.max(luminance(foreground), luminance(background));
@@ -692,7 +656,7 @@ test("live region emits one polite announcement per transition and none while pa
 
   for (let index = 1; index < SCENES.length; index += 1) {
     await page.locator("#next-control").click();
-    await expect(page.locator("#story-label")).toHaveText(SCENES[index]);
+    await expect(page.locator("#story-title")).toHaveText(SCENES[index]);
     await expect
       .poll(() =>
         page.evaluate(
